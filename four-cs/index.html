@@ -102,23 +102,30 @@ td:first-child,th:first-child{text-align:left}
 .subtabs button[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 pre.code{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;margin:0;max-height:240px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:6px;font-weight:600;font-size:14px;z-index:20;max-width:calc(100% - 32px)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips .btn.done{border-color:color-mix(in srgb,var(--gold) 55%,var(--line))}
+.chips .btn[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
+.recname{font:800 34px/1 var(--display);letter-spacing:.01em;overflow-wrap:anywhere}
+.recc{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+.band p #sync{opacity:1}
 .big{font:800 54px/1 var(--display);color:var(--gold-text);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:no-preference){.scale button{transition:background .12s,border-color .12s}}
 </style>
 
 <header class="band"><div class="band-in">
   <div class="mark" aria-hidden="true">4C</div>
-  <div class="grow"><h1>4 C's Check-In</h1><p>U12/U13 AA · Compete · Communicate · Care · Consistency</p></div>
-  <nav class="tabs" aria-label="Sections"><a href="#player" id="tab-player">Player</a><a href="#coach" id="tab-coach">Coach</a></nav>
+  <div class="grow"><h1>4 C's Check-In</h1><p>U12/U13 AA · <span id="sync">Loading…</span></p></div>
+  <nav class="tabs" aria-label="Sections"><a href="#coach" id="tab-coach">Coach</a><a href="#player" id="tab-player">Player</a></nav>
 </div></header>
 <main class="wrap" id="app" aria-live="polite"><div class="card"><p class="muted">Loading the team…</p></div></main>
 <div class="toast" id="toast" hidden></div>
 
 <script>
 /* ===== Config ============================================================
-   To collect answers from every player's phone, paste your Google Apps Script
-   web-app URL below (see four-cs/README.md), or open the page once with
-   ?api=<url> in the link. Leave empty to keep everything on this device. */
+   Best: run this page from Apps Script (Code.gs + this file), so one link serves
+   the app and saves to your Google Sheet. If you host the page elsewhere instead,
+   paste the Apps Script web-app URL here or open the page once with ?api=<url>.
+   Leave empty to keep everything on this device. */
 const CONFIG = { api: "" };
 
 const CS = [
@@ -145,46 +152,79 @@ const hash = s => { let h = 5381; for (const c of String(s)) h = ((h<<5)+h+c.cha
 let toastT; function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2600); }
 async function copy(text){ try { await navigator.clipboard.writeText(text); toast("Copied"); } catch(e){ toast("Copy blocked here. Select the text and copy it."); } }
 
-/* ===== Storage: an append-only log, kept locally or in a Google Sheet ==== */
+/* ===== Storage: an append-only log, kept locally or in a Google Sheet ====
+   Served from Apps Script (Code.gs): talks to the Sheet through google.script.run.
+   Hosted elsewhere with CONFIG.api or ?api=: talks to the same script over fetch.
+   Neither: everything stays on this phone. */
+const GAS = !!(window.google && google.script && google.script.run);
+const gs = (fn, ...args) => new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args));
 const store = {
-  api: "", log: [], pending: [], online: true,
+  api: "", log: [], pending: [], online: true, flushing: null, info: {},
   init(){
-    try { const p = new URLSearchParams(location.search).get("api"); if (p) lsSet(LS+".api", p); } catch(e){}
-    this.api = lsGet(LS+".api", "") || CONFIG.api || "";
+    if (GAS) this.api = "gas";
+    else {
+      try { const p = new URLSearchParams(location.search).get("api"); if (p) lsSet(LS+".api", p); } catch(e){}
+      this.api = lsGet(LS+".api", "") || CONFIG.api || "";
+    }
     this.pending = lsGet(LS+".pending", []);
   },
+  async remote(row){
+    if (GAS) return gs("addRow", row);
+    const r = await fetch(this.api, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(row)});
+    return r.json();
+  },
+  async fetchRows(){
+    if (GAS) return gs("getRows");
+    const r = await fetch(this.api, {cache:"no-store"}); return r.json();
+  },
   async load(){
-    if (!this.api){ this.log = lsGet(LS, []); return; }
+    if (!this.api){ this.log = lsGet(LS, []); syncBadge(); return; }
     try {
       await this.flush();
-      const r = await fetch(this.api, {cache:"no-store"});
-      const j = await r.json();
-      if (!j.ok) throw new Error(j.error || "bad response");
+      const j = await this.fetchRows();
+      if (!j || !j.ok) throw new Error("bad response");
       this.log = j.rows.concat(this.pending);
       lsSet(LS+".cache", j.rows); this.online = true;
     } catch(e){
       this.log = lsGet(LS+".cache", []).concat(this.pending); this.online = false;
     }
+    syncBadge();
   },
-  async put(kind, id, data){
+  put(kind, id, data){
     const row = {ts:new Date().toISOString(), kind, id, data};
     this.log.push(row);
     if (!this.api){ lsSet(LS, this.log); return true; }
     this.pending.push(row); lsSet(LS+".pending", this.pending);
-    return this.flush();
+    this.flush();             // send in the background so the next player isn't kept waiting
+    return true;
   },
-  async flush(){
-    while (this.pending.length){
-      const row = this.pending[0];
-      try {
-        const r = await fetch(this.api, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(row)});
-        const j = await r.json(); if (!j.ok) throw new Error(j.error);
-      } catch(e){ this.online = false; return false; }
-      this.pending.shift(); lsSet(LS+".pending", this.pending);
-    }
-    this.online = true; return true;
+  flush(){
+    if (this.flushing) return this.flushing;
+    const run = async () => {
+      while (this.pending.length){
+        let j;
+        try { j = await this.remote(this.pending[0]); } catch(e){ this.online = false; return false; }
+        if (j && j.ok === false) console.warn("Sheet rejected a row:", j.error);   // drop it rather than block the queue
+        this.pending.shift(); lsSet(LS+".pending", this.pending); this.online = true;
+      }
+      return true;
+    };
+    this.flushing = run().finally(() => {
+      this.flushing = null; syncBadge();
+      if (this.pending.length && this.online) this.flush();   // rows added while the last send finished
+    });
+    syncBadge();
+    return this.flushing;
   }
 };
+function syncBadge(){
+  const el = document.getElementById("sync"); if (!el) return;
+  const n = store.pending.length;
+  el.textContent = !store.api ? "Saving on this phone only"
+    : n && !store.online ? `Offline · ${n} waiting to send`
+    : n ? `Saving to Google Sheet…`
+    : store.online ? "Saved to Google Sheet ✓" : "Can't reach Google Sheet";
+}
 
 /* Fold the log into current state; the latest row per kind+id wins. */
 const S = { roster:[], settings:{}, events:[], responses:{}, coach:{} };
@@ -229,7 +269,8 @@ async function seedSample(){
 /* ===== UI state ========================================================== */
 const ui = {
   player: "", eventId: "", form: null, submitted: false,
-  coachOk: false, coachTab: "review", reviewEvent: "", historyPlayer: ""
+  coachOk: false, coachTab: "record", reviewEvent: "", historyPlayer: "",
+  recEvent: "", recPlayer: "", formKey: ""
 };
 function blankForm(){ const s={}, t={}; CS.forEach(c => { s[c.k]=0; t[c.k]=0; }); return {self:s, team:t, best:"", change:""}; }
 
@@ -294,19 +335,15 @@ function renderThanks(ev){
 
 /* ===== Coach view ======================================================== */
 function renderCoach(){
-  if (!S.settings.pin){
-    return `<div class="card"><h2>Set a coach PIN</h2><p class="muted small" style="margin:0">Keeps players out of the coach screens when your phone gets passed around. It is not a password for the data itself.</p>
-      <label class="lbl" for="newpin">New PIN (4+ digits)</label><input type="password" inputmode="numeric" id="newpin" autocomplete="off">
-      <button class="btn primary" data-act="setpin">Save PIN</button></div>`;
-  }
-  if (!ui.coachOk){
+  if (S.settings.pin && !ui.coachOk){
     return `<div class="card"><h2>Coach area</h2><label class="lbl" for="pin">PIN</label><input type="password" inputmode="numeric" id="pin" autocomplete="off">
       <button class="btn primary" data-act="unlock">Open</button><p class="small muted" id="pinerr" style="margin:0"></p></div>`;
   }
-  const tabs = [["review","Session review"],["players","Players"],["setup","Setup"]];
+  const tabs = [["record","Record"],["review","Review"],["players","Players"],["setup","Setup"]];
   let h = `<div class="subtabs" role="group" aria-label="Coach sections">` + tabs.map(([k,n]) => `<button class="btn small" data-act="ctab" data-t="${k}" aria-pressed="${ui.coachTab===k}">${n}</button>`).join("") + `</div>`;
   h += sampleBanner();
-  if (store.api && !store.online) h += `<div class="notice warn small">Can't reach the Google Sheet right now. Showing the last copy on this phone; changes will send when you're back online.</div>`;
+  if (store.api && !store.online) h += `<div class="notice warn small">Can't reach the Google Sheet right now. Keep recording: scores are kept on this phone and send when you're back online.</div>`;
+  if (ui.coachTab === "record") h += renderRecord();
   if (ui.coachTab === "review") h += renderReview();
   if (ui.coachTab === "players") h += renderHistory();
   if (ui.coachTab === "setup") h += renderSetup();
@@ -329,6 +366,57 @@ function playerGap(ev, p){
   if (!pairs.length) return null;
   return avg(pairs.map(c => r.self[c.k])) - avg(pairs.map(c => co[c.k]));
 }
+/* Coach records each player's answers as they call them out. */
+function renderRecord(){
+  if (!S.roster.length) return `<div class="card"><h2>Add your players first</h2><p class="muted" style="margin:0">Paste your roster in Setup, one name per line.</p><button class="btn primary" data-act="ctab" data-t="setup">Open Setup</button></div>`;
+  if (!S.events.some(e => e.id === ui.recEvent)) ui.recEvent = (S.events.find(e => e.open) || S.events[0] || {}).id || "";
+  let h = `<div class="card">`;
+  if (S.events.length){
+    h += `<div><label class="lbl" for="recev">Session</label><select id="recev" data-act="recev">` +
+      S.events.map(e => `<option value="${esc(e.id)}" ${e.id===ui.recEvent?"selected":""}>${esc(fmtDate(e.date))} · ${esc(e.type)} ${esc(e.label)}</option>`).join("") + `</select></div>`;
+  }
+  h += `<details ${S.events.length?"":"open"}><summary class="small" style="cursor:pointer;font-weight:600">Start a new session</summary>
+    <div class="row" style="margin-top:8px"><select id="qtype" style="width:auto"><option>Game</option><option>Training</option></select>
+    <input type="text" id="qlabel" class="grow" style="width:auto;flex:1 1 140px" placeholder="vs Example FC / Tuesday" maxlength="60">
+    <button class="btn primary" data-act="qnew">Start</button></div></details></div>`;
+  const ev = S.events.find(e => e.id === ui.recEvent);
+  if (!ev) return h;
+
+  const done = S.roster.filter(p => resp(ev.id, p));
+  if (ui.recPlayer !== "__done" && !S.roster.includes(ui.recPlayer)) ui.recPlayer = S.roster.find(p => !resp(ev.id,p)) || S.roster[0];
+  h += `<div class="card"><div class="row"><h3 class="grow">${done.length} of ${S.roster.length} recorded</h3>
+    <button class="btn small" data-act="toreview">Review</button></div><div class="chips">` +
+    S.roster.map(p => `<button class="btn small ${resp(ev.id,p)?"done":""}" data-act="recp" data-p="${esc(p)}" aria-pressed="${p===ui.recPlayer}">${resp(ev.id,p)?"✓ ":""}${esc(p)}</button>`).join("") + `</div></div>`;
+
+  if (ui.recPlayer === "__done"){
+    return h + `<div class="card"><h2>Everyone's in</h2><p class="muted" style="margin:0">Add your own ratings in Review to see who is over- or under-rating themselves.</p>
+      <button class="btn primary" data-act="toreview">Review this session</button></div>`;
+  }
+  const p = ui.recPlayer, key = ev.id+"|"+p, r = resp(ev.id, p);
+  if (ui.formKey !== key || !ui.form){
+    ui.form = r ? JSON.parse(JSON.stringify({self:r.self, team:r.team, best:r.best||"", change:r.change||""})) : blankForm();
+    ui.formKey = key;
+  }
+  const f = ui.form, i = S.roster.indexOf(p) + 1;
+  h += `<div class="card"><div class="row"><div class="recname grow">${esc(p)}</div><span class="chip ${r?"good":"plain"}">${r?"Recorded · editing":`Player ${i} of ${S.roster.length}`}</span></div>
+    <p class="small muted" style="margin:0">Ask: "Out of 10, how did <b>you</b> do, and how did <b>the team</b> do?"</p>`;
+  CS.forEach(c => {
+    h += `<section class="recc" aria-labelledby="h-${c.k}"><div class="c-head"><span class="c-letter" aria-hidden="true">${c.n[0]}</span><h3 id="h-${c.k}">${c.n}</h3></div>
+      ${scaleRow(c, "self", "Me", f.self[c.k])}${scaleRow(c, "team", "Team", f.team[c.k])}</section>`;
+  });
+  h += `<p id="hint9" class="notice warn small" style="margin:0" ${CS.some(c => f.self[c.k] >= 9) ? "" : "hidden"}>A 9 or 10? Ask: "What did you do to earn it?" If they can't name a moment, agree a lower number together.</p>
+    <div><label class="lbl" for="rbest">Proof / best moment (optional)</label><input type="text" id="rbest" data-field="best" maxlength="300" value="${esc(f.best)}"></div>
+    <div><label class="lbl" for="rchange">Next time they'll… (optional)</label><input type="text" id="rchange" data-field="change" maxlength="300" value="${esc(f.change)}"></div>
+    <div class="row"><button class="btn primary grow" data-act="recsave">Save &amp; next player</button><button class="btn" data-act="recskip">Skip</button></div>
+    <p class="small muted" id="recerr" style="margin:0"></p></div>`;
+  return h;
+}
+function nextPlayer(ev, from, onlyMissing){
+  const i = S.roster.indexOf(from), n = S.roster.length;
+  for (let k = 1; k <= n; k++){ const p = S.roster[(i + k) % n]; if (p === from) continue; if (!onlyMissing || !resp(ev.id, p)) return p; }
+  return onlyMissing ? "__done" : from;
+}
+
 function renderReview(){
   if (!S.events.length) return `<div class="card"><h2>No sessions yet</h2><p class="muted" style="margin:0">Add a game or training session in Setup, then send players the link.</p></div>`;
   if (!S.events.some(e => e.id === ui.reviewEvent)) ui.reviewEvent = S.events[0].id;
@@ -414,10 +502,12 @@ function renderHistory(){
   return h;
 }
 
-function playerLink(){
+function baseLink(hash){
+  if (GAS) return (store.info.url || "") + (hash === "#player" ? "?view=player" : "");
   const base = location.href.split("#")[0].split("?")[0];
-  return store.api ? `${base}?api=${encodeURIComponent(store.api)}#player` : base + "#player";
+  return (store.api ? `${base}?api=${encodeURIComponent(store.api)}` : base) + hash;
 }
+const playerLink = () => baseLink("#player"), coachLink = () => baseLink("#coach");
 function renderSetup(){
   const shared = !!store.api;
   let h = `<div class="card"><h3>Add a game or session</h3>
@@ -434,13 +524,18 @@ function renderSetup(){
   h += `<div class="card"><h3>Roster</h3><label class="lbl" for="roster">One player per line (first name or nickname is enough)</label>
     <textarea id="roster" rows="8">${esc(S.roster.join("\n"))}</textarea><button class="btn" data-act="saveroster">Save roster</button></div>`;
 
-  h += `<div class="card"><h3>Share with players</h3>
-    ${shared ? `<p class="small" style="margin:0">Answers go to your Google Sheet. Post this link in TeamSnap:</p>` :
-      `<div class="notice warn small"><b>This phone only.</b> Right now answers are saved on this device, so pass the phone around (handy before training). To let players answer on their own phones, connect a Google Sheet below.</div>`}
+  h += `<div class="card"><h3>Share with another coach</h3>
+    ${shared ? `<p class="small" style="margin:0">Send this link to Nathaniel or any coach. You'll both record into the same Google Sheet.</p>` :
+      `<div class="notice warn small"><b>This phone only.</b> Scores are saved on this device. To share with another coach and save to Google Sheets, follow the setup steps in the README.</div>`}
+    <pre class="code">${esc(coachLink())}</pre>
+    <div class="row"><button class="btn" data-act="copycoach">Copy coach link</button>
+    ${GAS && /^https:\/\//.test(store.info.sheetUrl||"") ? `<a class="btn" href="${esc(store.info.sheetUrl)}" target="_blank" rel="noopener">Open the Google Sheet</a>` : ""}</div></div>`;
+
+  h += `<div class="card"><h3>Players filling it in themselves</h3><p class="small muted" style="margin:0">Optional. Players open this link on their own phones and answer for themselves.</p>
     <pre class="code">${esc(playerLink())}</pre>
     <div class="row"><button class="btn" data-act="copylink">Copy player link</button><button class="btn" data-act="copymsg">Copy TeamSnap message</button></div></div>`;
 
-  h += `<div class="card"><h3>Google Sheet connection</h3>
+  if (!GAS) h += `<div class="card"><h3>Google Sheet connection</h3>
     <p class="small muted" style="margin:0">Paste the web-app URL from your Apps Script (steps in the README). Every coach and player link then shares one set of answers.</p>
     <input type="url" id="apiurl" value="${esc(store.api)}" placeholder="https://script.google.com/macros/s/…/exec">
     <div class="row"><button class="btn" data-act="saveapi">Connect</button>${shared?`<button class="btn" data-act="clearapi">Disconnect (use this phone only)</button>`:""}</div></div>`;
@@ -448,10 +543,13 @@ function renderSetup(){
   h += `<div class="card"><h3>Export</h3><p class="small muted" style="margin:0">One row per player per session, with self, team and coach scores.</p>
     <div class="row"><button class="btn" data-act="csvcopy">Copy CSV</button><button class="btn" data-act="csvdl">Download CSV</button></div></div>`;
 
-  h += `<div class="card"><h3>Coach PIN & data</h3><div class="row">
-    <button class="btn" data-act="resetpin">Change PIN</button>
+  h += `<div class="card"><h3>Coach PIN & data</h3>
+    <p class="small muted" style="margin:0">${S.settings.pin ? "A PIN is set. Every coach needs it to open the coach screens." : "Optional. A PIN keeps players out of the coach screens if they get hold of the phone."}</p>
+    ${S.settings.pin ? "" : `<div class="row"><input type="password" inputmode="numeric" id="newpin" autocomplete="off" placeholder="4+ digits" style="width:auto;flex:1 1 120px"><button class="btn" data-act="setpin">Set PIN</button></div>`}
+    <div class="row">
+    ${S.settings.pin ? `<button class="btn" data-act="resetpin">Remove PIN</button><button class="btn" data-act="lock">Lock coach area</button>` : ""}
     ${S.settings.sampleLoaded && !S.settings.sampleCleared ? `<button class="btn danger" data-act="clearsample">${ui.confirmClear?"Tap again to clear sample":"Clear sample team"}</button>`:""}
-    <button class="btn" data-act="lock">Lock coach area</button></div></div>`;
+    </div></div>`;
   return h;
 }
 function csv(){
@@ -464,14 +562,14 @@ function csv(){
 }
 
 /* ===== Render + events =================================================== */
-function view(){ return location.hash === "#coach" ? "coach" : "player"; }
+function view(){ return location.hash === "#player" ? "player" : "coach"; }
 function render(){
   const v = view();
   $("#tab-player").setAttribute("aria-current", v==="player" ? "page" : "false");
   $("#tab-coach").setAttribute("aria-current", v==="coach" ? "page" : "false");
   $("#app").innerHTML = v === "coach" ? renderCoach() : renderPlayer();
 }
-window.addEventListener("hashchange", render);
+window.addEventListener("hashchange", () => { ui.form = null; ui.formKey = ""; ui.submitted = false; render(); });
 
 document.addEventListener("input", e => {
   const t = e.target;
@@ -481,6 +579,7 @@ document.addEventListener("change", async e => {
   const t = e.target, a = t.dataset.act;
   if (a === "pev"){ ui.eventId = t.value; ui.form = null; render(); }
   if (a === "rev"){ ui.reviewEvent = t.value; render(); }
+  if (a === "recev"){ ui.recEvent = t.value; ui.recPlayer = ""; ui.form = null; render(); }
   if (a === "hp"){ ui.historyPlayer = t.value; render(); }
   if (a === "crate"){
     const id = t.dataset.ev+"|"+t.dataset.p; const cur = {...(S.coach[id]||{})};
@@ -504,6 +603,7 @@ document.addEventListener("click", async e => {
     const {c, who} = b.dataset, v = +b.dataset.v; ui.form[who][c] = v;
     b.parentElement.querySelectorAll("button").forEach(x => { const n = +x.dataset.v; x.className = n===v?"on":n<v?"fill":""; x.setAttribute("aria-checked", n===v); });
     $(`#a-${who}-${c}`).textContent = v+"/10 · "+ANCHOR(v);
+    const h9 = $("#hint9"); if (h9) h9.hidden = !CS.some(x => ui.form.self[x.k] >= 9);
     const lbl = document.querySelector('label[for="best"]');
     if (lbl){ const high = CS.filter(x => ui.form.self[x.k] >= 9).map(x => x.n);
       lbl.textContent = high.length ? `You gave yourself 9+ in ${high.join(", ")}. What did a coach or teammate see you do?` : "My best moment (something you actually did)"; }
@@ -517,7 +617,22 @@ document.addEventListener("click", async e => {
     b.disabled = true; b.textContent = "Sending…";
     const ok = await store.put("response", ui.eventId+"|"+ui.player, {eventId:ui.eventId, player:ui.player, self:f.self, team:f.team, best:f.best.trim().slice(0,300), change:f.change.trim().slice(0,300), ts:Date.now()});
     reduce(); ui.submitted = true; ui.form = null; render(); window.scrollTo({top:0});
-    toast(ok ? "Sent to your coach" : "Saved on this phone. It will send when you're back online.");
+    toast(store.api && !store.online ? "Saved on this phone. It will send when you're back online." : "Sent to your coach");
+  }
+  if (a === "qnew"){
+    const ev = {id:uid(), date:today(), type:$("#qtype").value, label:$("#qlabel").value.trim().slice(0,60), result:"", open:true, created:Date.now()};
+    store.put("event", ev.id, ev); reduce(); ui.recEvent = ev.id; ui.recPlayer = ""; ui.form = null; toast("Session started"); render();
+  }
+  if (a === "recp"){ ui.recPlayer = b.dataset.p; ui.form = null; render(); }
+  if (a === "recskip"){ const ev = S.events.find(e => e.id === ui.recEvent); ui.recPlayer = nextPlayer(ev, ui.recPlayer, false); ui.form = null; render(); }
+  if (a === "toreview"){ ui.reviewEvent = ui.recEvent; ui.coachTab = "review"; render(); window.scrollTo({top:0}); }
+  if (a === "recsave"){
+    const f = ui.form, ev = S.events.find(e => e.id === ui.recEvent), p = ui.recPlayer;
+    const miss = CS.filter(c => !f.self[c.k] || !f.team[c.k]).map(c => c.n);
+    if (miss.length){ $("#recerr").textContent = "Still need Me and Team scores for: " + miss.join(", "); return; }
+    store.put("response", ev.id+"|"+p, {eventId:ev.id, player:p, self:f.self, team:f.team, best:f.best.trim().slice(0,300), change:f.change.trim().slice(0,300), by:"coach", ts:Date.now()});
+    reduce(); toast(`${p} saved`);
+    ui.recPlayer = nextPlayer(ev, p, true); ui.form = null; render(); window.scrollTo({top:0});
   }
   if (a === "edit"){ ui.submitted = false; ui.form = null; render(); }
   if (a === "notme"){ ui.submitted = false; ui.player = ""; ui.form = null; lsSet(LS+".me",""); render(); window.scrollTo({top:0}); }
@@ -525,7 +640,7 @@ document.addEventListener("click", async e => {
   if (a === "setpin"){ const v = $("#newpin").value.trim(); if (v.length < 4){ toast("Use at least 4 digits"); return; }
     await store.put("settings","main",{...S.settings, pin:hash(v)}); reduce(); ui.coachOk = true; render(); }
   if (a === "unlock"){ if (hash($("#pin").value.trim()) === S.settings.pin){ ui.coachOk = true; render(); } else $("#pinerr").textContent = "That PIN doesn't match."; }
-  if (a === "resetpin"){ await store.put("settings","main",{...S.settings, pin:""}); reduce(); ui.coachOk = false; render(); }
+  if (a === "resetpin"){ await store.put("settings","main",{...S.settings, pin:""}); reduce(); ui.coachOk = true; render(); }
   if (a === "lock"){ ui.coachOk = false; location.hash = "#player"; }
   if (a === "ctab"){ ui.coachTab = b.dataset.t; render(); }
 
@@ -550,6 +665,7 @@ document.addEventListener("click", async e => {
     ui.confirmClear = false; reduce(); toast("Sample cleared. Add your roster next."); render();
   }
   if (a === "copylink") copy(playerLink());
+  if (a === "copycoach") copy(coachLink());
   if (a === "copymsg"){
     const ev = openEvents()[0];
     copy(`4 C's check-in${ev ? ` for ${fmtDate(ev.date)} (${ev.type}${ev.label?" "+ev.label:""})` : ""}: rate yourself and the team out of 10 on Compete, Communicate, Care and Consistency. Be honest. Winning doesn't make it a 10. Takes 2 minutes: ${playerLink()}`);
@@ -557,7 +673,7 @@ document.addEventListener("click", async e => {
   if (a === "saveapi"){
     const v = $("#apiurl").value.trim();
     if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(v)){ toast("That doesn't look like an Apps Script web-app URL"); return; }
-    lsSet(LS+".api", v); store.api = v; await store.load(); reduce();
+    lsSet(LS+".api", v); store.api = v; store.online = true; await store.load(); reduce();
     toast(store.online ? "Connected to the Google Sheet" : "Couldn't reach that URL. Check the deployment settings."); render();
   }
   if (a === "clearapi"){ lsSet(LS+".api",""); store.api = ""; await store.load(); reduce(); render(); }
@@ -572,11 +688,15 @@ document.addEventListener("click", async e => {
 (async function boot(){
   store.init();
   if (store.api) ui.player = lsGet(LS+".me", "");
+  if (GAS){
+    try { google.script.url.getLocation(loc => { if (loc.parameter && loc.parameter.view === "player" && location.hash !== "#player") location.hash = "#player"; }); } catch(e){}
+    gs("getInfo").then(i => { store.info = i || {}; if (view() === "coach" && ui.coachTab === "setup") render(); }).catch(() => {});
+  }
   await store.load(); reduce();
   if (!store.api && !store.log.length) { await seedSample(); reduce(); }
   render();
   window.addEventListener("online", async () => { if (await store.flush()) toast("Queued answers sent"); });
-  if (store.api) setInterval(async () => { if (document.hidden || view() !== "coach" || !ui.coachOk) return;
+  if (store.api) setInterval(async () => { if (document.hidden || view() !== "coach" || (S.settings.pin && !ui.coachOk) || store.pending.length) return;
     const a = document.activeElement; if (a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return;
     await store.load(); reduce(); render(); }, 30000);
 })();

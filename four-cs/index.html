@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+</head>
+<body>
+<title>4 C's Check-In</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one narrow column, a black-and-gold club band on top; scoring rows are 10-tap scales sized for a thumb. */
+:root{
+  --bg:#f3f4f6; --surface:#ffffff; --ink:#111316; --muted:#5b616b; --line:#dcdfe4;
+  --gold:#f2b705; --gold-text:#8c6400; --on-gold:#111316; --band:#111316; --on-band:#f6f6f4;
+  --good:#1f7a4d; --good-soft:#e2f2e9; --warn:#a85d00; --warn-soft:#fbefd9; --bad:#b3261e; --bad-soft:#f9e3e1;
+  --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --body:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0c0d10; --surface:#16181d; --ink:#eff0f2; --muted:#9aa1ab; --line:#2a2e36;
+  --gold:#f5bd12; --gold-text:#f5bd12; --on-gold:#111316; --band:#000000; --on-band:#f6f6f4;
+  --good:#5fd39a; --good-soft:#123222; --warn:#f0b35a; --warn-soft:#3a2a10; --bad:#ff8a80; --bad-soft:#3d1714;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0c0d10; --surface:#16181d; --ink:#eff0f2; --muted:#9aa1ab; --line:#2a2e36;
+  --gold:#f5bd12; --gold-text:#f5bd12; --on-gold:#111316; --band:#000000; --on-band:#f6f6f4;
+  --good:#5fd39a; --good-soft:#123222; --warn:#f0b35a; --warn-soft:#3a2a10; --bad:#ff8a80; --bad-soft:#3d1714;
+  color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{touch-action:manipulation}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body)}
+.band{background:var(--band);color:var(--on-band);border-bottom:4px solid var(--gold)}
+.band-in,.wrap{max-width:620px;margin-inline:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.band-in{padding-block:14px 12px;display:flex;align-items:center;gap:12px}
+.mark{width:42px;height:46px;flex:none;background:var(--gold);color:var(--on-gold);clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%);display:grid;place-items:center;font:800 19px/1 var(--display);padding-bottom:8px}
+.band h1{margin:0;font:700 24px/1 var(--display);letter-spacing:.02em;text-transform:uppercase}
+.band p{margin:3px 0 0;font-size:12px;opacity:.75;letter-spacing:.04em}
+.tabs{margin-left:auto;display:flex;gap:4px}
+.tabs a{color:var(--on-band);text-decoration:none;font:700 14px var(--display);letter-spacing:.06em;text-transform:uppercase;padding:7px 10px;border-radius:3px;opacity:.7}
+.tabs a[aria-current="page"]{background:var(--gold);color:var(--on-gold);opacity:1}
+.wrap{padding-block:18px 64px;display:flex;flex-direction:column;gap:14px}
+h2{margin:0;font:700 22px/1.1 var(--display);letter-spacing:.02em;text-transform:uppercase;text-wrap:balance}
+h3{margin:0;font:700 17px/1.2 var(--display);letter-spacing:.04em;text-transform:uppercase}
+.muted{color:var(--muted)} .small{font-size:13px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1 1 auto;min-width:0}
+.btn{font:600 15px var(--body);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:5px;padding:10px 14px;min-height:44px;cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
+.btn.small{min-height:34px;padding:5px 10px;font-size:13px}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+label.lbl{font-size:13px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px}
+input[type=text],input[type=date],input[type=url],input[type=password],select,textarea{width:100%;font:16px var(--body);color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:5px;padding:10px;min-height:44px}
+textarea{min-height:76px;resize:vertical}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.pick button{text-align:left}
+.pick button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
+.pick .done{font-size:11px;font-weight:600;opacity:.7;display:block}
+.c-head{display:flex;align-items:baseline;gap:10px}
+.c-letter{font:800 30px/1 var(--display);color:var(--gold-text)}
+.c-desc{font-size:13px;color:var(--muted);margin:2px 0 0}
+.who{font:700 12px var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:2px 0 4px;display:flex;justify-content:space-between;gap:8px}
+.who b{color:var(--ink);font-weight:700;letter-spacing:.04em;text-transform:none;font-family:var(--body);font-size:12px;text-align:right}
+.scale{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
+.scale button{font:700 17px var(--display);font-variant-numeric:tabular-nums;min-height:40px;padding:0;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer}
+.scale button.on{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
+.scale button.fill{background:color-mix(in srgb,var(--gold) 22%,var(--bg));border-color:color-mix(in srgb,var(--gold) 40%,var(--line))}
+.notice{border-radius:6px;padding:12px 14px;font-size:14px;border:1px solid}
+.notice.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 40%,transparent);color:var(--ink)}
+.notice.info{background:var(--surface);border-color:var(--line)}
+.notice.good{background:var(--good-soft);border-color:color-mix(in srgb,var(--good) 40%,transparent)}
+.notice b{color:inherit}
+.chip{display:inline-block;font:700 12px var(--body);padding:3px 8px;border-radius:99px;white-space:nowrap}
+.chip.bad{background:var(--bad-soft);color:var(--bad)} .chip.good{background:var(--good-soft);color:var(--good)} .chip.warn{background:var(--warn-soft);color:var(--warn)} .chip.plain{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.num{font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:6px 10px;align-items:center;font-size:14px}
+.stats .h{font:700 11px var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.stats .v{font:700 20px var(--display);font-variant-numeric:tabular-nums}
+.pcard{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.pcard:first-of-type{border-top:0;padding-top:0}
+.pgrid{display:grid;grid-template-columns:minmax(88px,auto) repeat(4,minmax(0,1fr));gap:4px 6px;align-items:center;font-size:13px}
+.pgrid .h{font:700 11px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:center}
+.pgrid .rl{font-weight:600;color:var(--muted);font-size:12px}
+.pgrid .cell{text-align:center;font:700 17px var(--display);font-variant-numeric:tabular-nums}
+.pgrid select{min-height:34px;padding:4px;font-size:15px;text-align:center}
+.gap-up{color:var(--bad)} .gap-dn{color:var(--good)}
+.quote{font-size:13px;margin:0;padding-left:10px;border-left:3px solid var(--line)}
+.quote b{font-weight:600;color:var(--muted)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+th{font:700 11px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+td:first-child,th:first-child{text-align:left}
+.ev{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px}
+.ev:first-of-type{border-top:0;padding-top:0}
+.subtabs{display:flex;gap:6px;flex-wrap:wrap}
+.subtabs button[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+pre.code{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;margin:0;max-height:240px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:6px;font-weight:600;font-size:14px;z-index:20;max-width:calc(100% - 32px)}
+.big{font:800 54px/1 var(--display);color:var(--gold-text);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:no-preference){.scale button{transition:background .12s,border-color .12s}}
+</style>
+
+<header class="band"><div class="band-in">
+  <div class="mark" aria-hidden="true">4C</div>
+  <div class="grow"><h1>4 C's Check-In</h1><p>U12/U13 AA · Compete · Communicate · Care · Consistency</p></div>
+  <nav class="tabs" aria-label="Sections"><a href="#player" id="tab-player">Player</a><a href="#coach" id="tab-coach">Coach</a></nav>
+</div></header>
+<main class="wrap" id="app" aria-live="polite"><div class="card"><p class="muted">Loading the team…</p></div></main>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+/* ===== Config ============================================================
+   To collect answers from every player's phone, paste your Google Apps Script
+   web-app URL below (see four-cs/README.md), or open the page once with
+   ?api=<url> in the link. Leave empty to keep everything on this device. */
+const CONFIG = { api: "" };
+
+const CS = [
+  {k:"compete",     n:"Compete",     d:"Max effort in every moment and enjoying the process. High standards, and following through. Win it or end it."},
+  {k:"communicate", n:"Communicate", d:"Figuring things out with teammates, listening to coaches, and saying what you think and feel clearly."},
+  {k:"care",        n:"Care",        d:"Being a great teammate. Respect for officials, opponents, parents, staff and the facility. Knowing and doing what is right."},
+  {k:"consistency", n:"Consistency", d:"Showing up ready and focused every day. Learning from mistakes and thinking long-term."}
+];
+const ANCHOR = v => !v ? "Tap a number" : v<=3 ? "Rarely. Not my day" : v<=5 ? "Some of the time" : v<=7 ? "Most of the time" : v<=9 ? "Nearly every moment" : "Every single moment";
+const FLAG = 2.5;          // gap (self avg minus coach avg) that counts as a reality check
+const LS = "fourcs.v1";
+
+/* ===== Small helpers ===================================================== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const lsGet = (k,d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } };
+const lsSet = (k,v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
+const uid = () => Math.random().toString(36).slice(2,9) + Date.now().toString(36).slice(-4);
+const avg = a => { const n = a.filter(x => typeof x === "number" && x > 0); return n.length ? n.reduce((s,x)=>s+x,0)/n.length : null; };
+const f1 = x => x == null ? "–" : (Math.round(x*10)/10).toFixed(1);
+const today = () => new Date().toISOString().slice(0,10);
+const fmtDate = d => { try { return new Date(d+"T12:00:00").toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"}); } catch(e){ return d; } };
+const hash = s => { let h = 5381; for (const c of String(s)) h = ((h<<5)+h+c.charCodeAt(0))|0; return "h"+(h>>>0).toString(36); };
+let toastT; function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2600); }
+async function copy(text){ try { await navigator.clipboard.writeText(text); toast("Copied"); } catch(e){ toast("Copy blocked here. Select the text and copy it."); } }
+
+/* ===== Storage: an append-only log, kept locally or in a Google Sheet ==== */
+const store = {
+  api: "", log: [], pending: [], online: true,
+  init(){
+    try { const p = new URLSearchParams(location.search).get("api"); if (p) lsSet(LS+".api", p); } catch(e){}
+    this.api = lsGet(LS+".api", "") || CONFIG.api || "";
+    this.pending = lsGet(LS+".pending", []);
+  },
+  async load(){
+    if (!this.api){ this.log = lsGet(LS, []); return; }
+    try {
+      await this.flush();
+      const r = await fetch(this.api, {cache:"no-store"});
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || "bad response");
+      this.log = j.rows.concat(this.pending);
+      lsSet(LS+".cache", j.rows); this.online = true;
+    } catch(e){
+      this.log = lsGet(LS+".cache", []).concat(this.pending); this.online = false;
+    }
+  },
+  async put(kind, id, data){
+    const row = {ts:new Date().toISOString(), kind, id, data};
+    this.log.push(row);
+    if (!this.api){ lsSet(LS, this.log); return true; }
+    this.pending.push(row); lsSet(LS+".pending", this.pending);
+    return this.flush();
+  },
+  async flush(){
+    while (this.pending.length){
+      const row = this.pending[0];
+      try {
+        const r = await fetch(this.api, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(row)});
+        const j = await r.json(); if (!j.ok) throw new Error(j.error);
+      } catch(e){ this.online = false; return false; }
+      this.pending.shift(); lsSet(LS+".pending", this.pending);
+    }
+    this.online = true; return true;
+  }
+};
+
+/* Fold the log into current state; the latest row per kind+id wins. */
+const S = { roster:[], settings:{}, events:[], responses:{}, coach:{} };
+function reduce(){
+  const m = {};
+  for (const r of store.log){ (m[r.kind] ??= {})[r.id] = r.data; }
+  S.roster = (m.roster?.main?.names) || [];
+  S.rosterSample = !!m.roster?.main?.sample;
+  S.settings = m.settings?.main || {};
+  S.events = Object.values(m.event || {}).filter(e => e && !e.deleted).sort((a,b) => (b.date||"").localeCompare(a.date||"") || (b.created||0)-(a.created||0));
+  S.responses = m.response || {};
+  S.coach = m.coach || {};
+}
+const resp = (eid, p) => S.responses[eid+"|"+p] || null;
+const coachOf = (eid, p) => S.coach[eid+"|"+p] || {};
+
+/* ===== Sample team, only when local storage is empty ===================== */
+async function seedSample(){
+  const names = ["Alex","Jordan","Sam","Riley","Taylor","Casey","Morgan","Jamie","Avery","Quinn","Rowan","Drew"];
+  const g = {id:uid(), date:"2026-11-22", type:"Game", label:"vs Example FC", result:"W 3–2", open:false, sample:true, created:1};
+  const t = {id:uid(), date:"2026-11-28", type:"Training", label:"Saturday session", result:"", open:true, sample:true, created:2};
+  const rows = [
+    ["roster","main",{names, sample:true}],
+    ["event",g.id,g],["event",t.id,t]
+  ];
+  const seed = (i,k) => 5 + ((i*7 + k*3) % 5);  // deterministic 5–9 spread
+  names.slice(0,10).forEach((p,i) => {
+    const self = {}, team = {}, co = {};
+    CS.forEach((c,k) => { self[c.k] = seed(i,k); team[c.k] = Math.min(10, seed(i,k+1)+1); co[c.k] = Math.max(3, seed(i,k)-(i%3)); });
+    if (p === "Riley"){ CS.forEach(c => { self[c.k] = 10; co[c.k] = 5; }); }
+    if (p === "Quinn"){ CS.forEach(c => { self[c.k] = 4;  co[c.k] = 8; }); }
+    rows.push(["response", g.id+"|"+p, {eventId:g.id, player:p, self, team,
+      best: ["Won the ball back twice in the last ten minutes","Kept talking to the back line","Shook hands with every opponent","Got up fast after a bad pass"][i%4],
+      change: ["Track back every time, not just when I'm fresh","Call for the ball earlier","Encourage after mistakes instead of going quiet","Be on time and warmed up"][i%4], ts:Date.now()}]);
+    rows.push(["coach", g.id+"|"+p, co]);
+  });
+  rows.push(["coach", g.id+"|_team", {compete:5, communicate:4, care:7, consistency:5}]);
+  for (const [k,id,d] of rows) await store.put(k,id,d);
+  await store.put("settings","main",{...S.settings, sampleLoaded:true});
+}
+
+/* ===== UI state ========================================================== */
+const ui = {
+  player: "", eventId: "", form: null, submitted: false,
+  coachOk: false, coachTab: "review", reviewEvent: "", historyPlayer: ""
+};
+function blankForm(){ const s={}, t={}; CS.forEach(c => { s[c.k]=0; t[c.k]=0; }); return {self:s, team:t, best:"", change:""}; }
+
+/* ===== Player view ======================================================= */
+function openEvents(){ return S.events.filter(e => e.open); }
+function renderPlayer(){
+  const evs = openEvents();
+  if (!S.roster.length || !evs.length){
+    return `<div class="card"><h2>Nothing to rate yet</h2><p class="muted">Your coach opens a check-in after each game or session. Check back after the final whistle.</p></div>`;
+  }
+  if (!evs.some(e => e.id === ui.eventId)) ui.eventId = evs[0].id;
+  const ev = evs.find(e => e.id === ui.eventId);
+  if (ui.submitted) return renderThanks(ev);
+
+  let h = sampleBanner();
+  h += `<div class="card"><h2>Who are you?</h2><div class="pick" role="group" aria-label="Your name">` +
+    S.roster.map(p => `<button class="btn" data-act="me" data-p="${esc(p)}" aria-pressed="${p===ui.player}">${esc(p)}${resp(ev.id,p)?'<span class="done">Done ✓ (tap to edit)</span>':''}</button>`).join("") + `</div>`;
+  if (evs.length > 1){
+    h += `<label class="lbl" for="pev">Which session?</label><select id="pev" data-act="pev">` +
+      evs.map(e => `<option value="${esc(e.id)}" ${e.id===ev.id?"selected":""}>${esc(fmtDate(e.date))} · ${esc(e.type)} ${esc(e.label)}</option>`).join("") + `</select>`;
+  } else {
+    h += `<p class="small muted" style="margin:0">Rating: <b>${esc(fmtDate(ev.date))} · ${esc(ev.type)} ${esc(ev.label)}</b></p>`;
+  }
+  h += `</div>`;
+  if (!ui.player || !S.roster.includes(ui.player)) return h;
+
+  if (!ui.form){ const r = resp(ev.id, ui.player); ui.form = r ? JSON.parse(JSON.stringify({self:r.self, team:r.team, best:r.best||"", change:r.change||""})) : blankForm(); }
+  const f = ui.form;
+  h += `<div class="notice info small"><b>Be honest, not nice.</b> A 10 means every single moment, and your teammates and coaches would say the same. Winning doesn't make it a 10. How <i>you</i> played and behaved does.</div>`;
+  CS.forEach(c => {
+    h += `<section class="card" aria-labelledby="h-${c.k}">
+      <div><div class="c-head"><span class="c-letter" aria-hidden="true">${c.n[0]}</span><h3 id="h-${c.k}">${c.n}</h3></div><p class="c-desc">${esc(c.d)}</p></div>
+      ${scaleRow(c, "self", "Me", f.self[c.k])}
+      ${scaleRow(c, "team", "Our team", f.team[c.k])}
+    </section>`;
+  });
+  const high = CS.filter(c => f.self[c.k] >= 9).map(c => c.n);
+  h += `<section class="card">
+    <div><label class="lbl" for="best">${high.length ? `You gave yourself 9+ in ${esc(high.join(", "))}. What did a coach or teammate see you do?` : "My best moment (something you actually did)"}</label>
+    <textarea id="best" data-field="best" maxlength="300" placeholder="e.g. Sprinted back to win the ball after losing it">${esc(f.best)}</textarea></div>
+    <div><label class="lbl" for="change">One thing I'll do differently next time</label>
+    <textarea id="change" data-field="change" maxlength="300" placeholder="e.g. Call for the ball before it comes to me">${esc(f.change)}</textarea></div>
+    <button class="btn primary" data-act="submit">Send my ratings</button>
+    <p class="small muted" id="formerr" style="margin:0"></p>
+  </section>`;
+  return h;
+}
+function scaleRow(c, who, label, v){
+  let b = "";
+  for (let i=1;i<=10;i++) b += `<button type="button" role="radio" aria-checked="${i===v}" aria-label="${label} ${c.n} ${i} out of 10" class="${i===v?"on":i<v?"fill":""}" data-act="rate" data-c="${c.k}" data-who="${who}" data-v="${i}">${i}</button>`;
+  return `<div><div class="who">${label}<b id="a-${who}-${c.k}">${v?v+"/10 · ":""}${ANCHOR(v)}</b></div><div class="scale" role="radiogroup" aria-label="${label}: ${c.n}">${b}</div></div>`;
+}
+function renderThanks(ev){
+  const r = resp(ev.id, ui.player) || {self:{},team:{}};
+  return `<div class="card"><h2>Thanks, ${esc(ui.player)}</h2>
+    <p class="muted" style="margin:0">Your coaches will go through these with you. Be ready to explain your numbers.</p>
+    <div class="stats"><span></span><span class="h">Me</span><span class="h">Team</span><span></span>
+    ${CS.map(c => `<span>${c.n}</span><span class="v">${r.self[c.k]||"–"}</span><span class="v">${r.team[c.k]||"–"}</span><span></span>`).join("")}</div>
+    <p class="quote"><b>Next time:</b> ${esc(r.change)}</p>
+    <div class="row">${store.api ? `<button class="btn" data-act="edit">Change my answers</button><button class="btn" data-act="notme">I'm someone else</button>` : `<button class="btn primary" data-act="notme">Pass to the next player</button><button class="btn" data-act="edit">Change my answers</button>`}</div></div>`;
+}
+
+/* ===== Coach view ======================================================== */
+function renderCoach(){
+  if (!S.settings.pin){
+    return `<div class="card"><h2>Set a coach PIN</h2><p class="muted small" style="margin:0">Keeps players out of the coach screens when your phone gets passed around. It is not a password for the data itself.</p>
+      <label class="lbl" for="newpin">New PIN (4+ digits)</label><input type="password" inputmode="numeric" id="newpin" autocomplete="off">
+      <button class="btn primary" data-act="setpin">Save PIN</button></div>`;
+  }
+  if (!ui.coachOk){
+    return `<div class="card"><h2>Coach area</h2><label class="lbl" for="pin">PIN</label><input type="password" inputmode="numeric" id="pin" autocomplete="off">
+      <button class="btn primary" data-act="unlock">Open</button><p class="small muted" id="pinerr" style="margin:0"></p></div>`;
+  }
+  const tabs = [["review","Session review"],["players","Players"],["setup","Setup"]];
+  let h = `<div class="subtabs" role="group" aria-label="Coach sections">` + tabs.map(([k,n]) => `<button class="btn small" data-act="ctab" data-t="${k}" aria-pressed="${ui.coachTab===k}">${n}</button>`).join("") + `</div>`;
+  h += sampleBanner();
+  if (store.api && !store.online) h += `<div class="notice warn small">Can't reach the Google Sheet right now. Showing the last copy on this phone; changes will send when you're back online.</div>`;
+  if (ui.coachTab === "review") h += renderReview();
+  if (ui.coachTab === "players") h += renderHistory();
+  if (ui.coachTab === "setup") h += renderSetup();
+  return h;
+}
+function sampleBanner(){
+  return S.settings.sampleLoaded && !S.settings.sampleCleared ? `<div class="notice warn small"><b>Sample team.</b> These names and scores are made up so you can see how it works. Clear them in Coach › Setup before your first real check-in.</div>` : "";
+}
+
+function eventStats(ev){
+  const rs = S.roster.map(p => resp(ev.id,p)).filter(Boolean);
+  const teamCoach = coachOf(ev.id, "_team");
+  const per = CS.map(c => ({c, selfAvg: avg(rs.map(r => r.self[c.k])), teamAvg: avg(rs.map(r => r.team[c.k])), coachTeam: teamCoach[c.k] || null,
+    coachPlayers: avg(S.roster.map(p => coachOf(ev.id,p)[c.k]))}));
+  return {rs, per};
+}
+function playerGap(ev, p){
+  const r = resp(ev.id,p), co = coachOf(ev.id,p); if (!r) return null;
+  const pairs = CS.filter(c => r.self[c.k] && co[c.k]);
+  if (!pairs.length) return null;
+  return avg(pairs.map(c => r.self[c.k])) - avg(pairs.map(c => co[c.k]));
+}
+function renderReview(){
+  if (!S.events.length) return `<div class="card"><h2>No sessions yet</h2><p class="muted" style="margin:0">Add a game or training session in Setup, then send players the link.</p></div>`;
+  if (!S.events.some(e => e.id === ui.reviewEvent)) ui.reviewEvent = S.events[0].id;
+  const ev = S.events.find(e => e.id === ui.reviewEvent);
+  const {rs, per} = eventStats(ev);
+  const missing = S.roster.filter(p => !resp(ev.id,p));
+  let h = `<div class="card"><label class="lbl" for="rev">Session</label><select id="rev" data-act="rev">` +
+    S.events.map(e => `<option value="${esc(e.id)}" ${e.id===ev.id?"selected":""}>${esc(fmtDate(e.date))} · ${esc(e.type)} ${esc(e.label)}${e.result?" ("+esc(e.result)+")":""}</option>`).join("") + `</select>
+    <div class="row"><span class="chip ${ev.open?"good":"plain"}">${ev.open?"Open to players":"Closed"}</span><span class="small muted">${rs.length} of ${S.roster.length} players answered</span>
+    <button class="btn small" data-act="toggle" data-id="${esc(ev.id)}" style="margin-left:auto">${ev.open?"Close check-in":"Reopen"}</button></div>
+    ${ev.type==="Game"?`<div><label class="lbl" for="result">Result</label><input type="text" id="result" data-act="result" data-id="${esc(ev.id)}" value="${esc(ev.result||"")}" placeholder="e.g. W 3–2"></div>`:""}
+    ${missing.length?`<p class="small muted" style="margin:0">Still to answer: ${esc(missing.join(", "))}</p>`:""}</div>`;
+
+  // Team picture
+  const plTeam = avg(per.map(x => x.teamAvg)), coTeam = avg(per.map(x => x.coachTeam));
+  const won = /^\s*w/i.test(ev.result || "");
+  if (plTeam != null && coTeam != null && plTeam - coTeam >= 2){
+    h += `<div class="notice warn">${won?`<b>You won, but</b> players rated the team ${f1(plTeam)} and you rated it ${f1(coTeam)}.`:`Players rated the team <b>${f1(plTeam)}</b>; you rated it <b>${f1(coTeam)}</b>.`}
+      Talk about the gap: ${won?"the result isn't the performance. What would we have to do to beat a stronger team?":"what did they see that you didn't, and what did they miss?"}</div>`;
+  }
+  h += `<div class="card"><h3>Team</h3><div class="stats">
+    <span></span><span class="h">Players: self</span><span class="h">Players: team</span><span class="h">Coach: team</span>
+    ${per.map(x => `<span>${x.c.n}</span><span class="v">${f1(x.selfAvg)}</span><span class="v">${f1(x.teamAvg)}</span>
+      <span>${coachSelect(ev.id, "_team", x.c.k, x.coachTeam, "Coach team rating "+x.c.n)}</span>`).join("")}
+  </div></div>`;
+
+  // Talking points
+  const gaps = S.roster.map(p => ({p, g: playerGap(ev,p)})).filter(x => x.g != null);
+  const over = gaps.filter(x => x.g >= FLAG).sort((a,b) => b.g-a.g);
+  const under = gaps.filter(x => x.g <= -FLAG).sort((a,b) => a.g-b.g);
+  const lowC = per.filter(x => x.teamAvg != null).sort((a,b) => a.teamAvg-b.teamAvg)[0];
+  const tp = [];
+  if (over.length) tp.push(`<b>Reality check:</b> ${over.map(x => `${esc(x.p)} (+${f1(x.g)})`).join(", ")}. Ask them to describe exactly what a 9 looked like today. If they can't point to moments, agree a number together.`);
+  if (under.length) tp.push(`<b>Selling themselves short:</b> ${under.map(x => `${esc(x.p)} (${f1(x.g)})`).join(", ")}. Tell them specifically what you saw.`);
+  if (lowC) tp.push(`<b>Players' lowest team score:</b> ${lowC.c.n} (${f1(lowC.teamAvg)}). A good focus for the next session.`);
+  if (rs.length && !gaps.length) tp.push(`Add your own ratings below to see who is over- or under-rating themselves.`);
+  if (tp.length) h += `<div class="card"><h3>Talking points</h3>${tp.map(t => `<p class="small" style="margin:0">${t}</p>`).join("")}</div>`;
+
+  // Players
+  h += `<div class="card"><h3>Players</h3><p class="small muted" style="margin:0">Me = their self-rating. Coach = yours (only coaches see it). Red gap = they rated themselves higher than you.</p>`;
+  S.roster.forEach(p => {
+    const r = resp(ev.id,p), co = coachOf(ev.id,p), g = playerGap(ev,p);
+    if (!r){ h += `<div class="pcard"><div class="row"><b>${esc(p)}</b><span class="chip plain">No answer yet</span></div></div>`; return; }
+    const chip = g==null ? "" : g >= FLAG ? `<span class="chip bad">Reality check +${f1(g)}</span>` : g <= -FLAG ? `<span class="chip good">Selling short ${f1(g)}</span>` : `<span class="chip plain">In line (${g>0?"+":""}${f1(g)})</span>`;
+    h += `<div class="pcard"><div class="row"><b>${esc(p)}</b>${chip}</div>
+      <div class="pgrid"><span></span>${CS.map(c => `<span class="h">${c.n.slice(0,4)}</span>`).join("")}
+        <span class="rl">Me</span>${CS.map(c => `<span class="cell">${r.self[c.k]||"–"}</span>`).join("")}
+        <span class="rl">Coach</span>${CS.map(c => `<span>${coachSelect(ev.id,p,c.k,co[c.k],`Coach rating ${p} ${c.n}`)}</span>`).join("")}
+        <span class="rl">Gap</span>${CS.map(c => { const d = r.self[c.k] && co[c.k] ? r.self[c.k]-co[c.k] : null; return `<span class="cell small ${d>=3?"gap-up":d<=-3?"gap-dn":"muted"}">${d==null?"·":(d>0?"+":"")+d}</span>`; }).join("")}
+        <span class="rl">Team (their view)</span>${CS.map(c => `<span class="cell muted">${r.team[c.k]||"–"}</span>`).join("")}
+      </div>
+      ${r.best?`<p class="quote"><b>Best moment:</b> ${esc(r.best)}</p>`:""}
+      ${r.change?`<p class="quote"><b>Next time:</b> ${esc(r.change)}</p>`:""}
+      <input type="text" data-act="cnote" data-ev="${esc(ev.id)}" data-p="${esc(p)}" value="${esc(co.note||"")}" placeholder="Coach note (private)" aria-label="Coach note for ${esc(p)}">
+    </div>`;
+  });
+  h += `</div>`;
+  return h;
+}
+function coachSelect(eid, p, k, v, label){
+  let o = `<option value="">–</option>`; for (let i=1;i<=10;i++) o += `<option ${i===v?"selected":""}>${i}</option>`;
+  return `<select data-act="crate" data-ev="${esc(eid)}" data-p="${esc(p)}" data-k="${k}" aria-label="${esc(label)}">${o}</select>`;
+}
+
+function renderHistory(){
+  if (!S.roster.length) return `<div class="card"><p class="muted" style="margin:0">Add players in Setup first.</p></div>`;
+  if (!S.roster.includes(ui.historyPlayer)) ui.historyPlayer = S.roster[0];
+  const p = ui.historyPlayer;
+  const evs = S.events.filter(e => resp(e.id,p)).slice().reverse();
+  let h = `<div class="card"><label class="lbl" for="hp">Player</label><select id="hp" data-act="hp">` + S.roster.map(n => `<option ${n===p?"selected":""}>${esc(n)}</option>`).join("") + `</select>`;
+  if (!evs.length){ return h + `<p class="muted" style="margin:0">${esc(p)} hasn't answered any check-ins yet.</p></div>`; }
+  const sAvg = CS.map(c => avg(evs.map(e => resp(e.id,p).self[c.k])));
+  const cAvg = CS.map(c => avg(evs.map(e => coachOf(e.id,p)[c.k])));
+  h += `<div class="stats"><span></span><span class="h">Self avg</span><span class="h">Coach avg</span><span class="h">Gap</span>
+    ${CS.map((c,i) => { const g = sAvg[i]!=null && cAvg[i]!=null ? sAvg[i]-cAvg[i] : null; return `<span>${c.n}</span><span class="v">${f1(sAvg[i])}</span><span class="v">${f1(cAvg[i])}</span><span class="v ${g>=FLAG?"gap-up":g<=-FLAG?"gap-dn":""}">${g==null?"–":(g>0?"+":"")+f1(g)}</span>`; }).join("")}</div>
+    <p class="small muted" style="margin:0">Over ${evs.length} check-in${evs.length>1?"s":""}. Each cell below is self / coach.</p>
+    <div class="scroll"><table><thead><tr><th>Session</th>${CS.map(c => `<th>${c.n}</th>`).join("")}</tr></thead><tbody>
+    ${evs.slice().reverse().map(e => { const r = resp(e.id,p), co = coachOf(e.id,p); return `<tr><td>${esc(fmtDate(e.date))} · ${esc(e.type)}</td>${CS.map(c => `<td>${r.self[c.k]||"–"} / ${co[c.k]||"–"}</td>`).join("")}</tr>`; }).join("")}
+    </tbody></table></div>
+    <h3>Their "next time" goals</h3>
+    ${evs.slice().reverse().map(e => resp(e.id,p).change ? `<p class="quote"><b>${esc(fmtDate(e.date))}:</b> ${esc(resp(e.id,p).change)}</p>` : "").join("")}
+  </div>`;
+  return h;
+}
+
+function playerLink(){
+  const base = location.href.split("#")[0].split("?")[0];
+  return store.api ? `${base}?api=${encodeURIComponent(store.api)}#player` : base + "#player";
+}
+function renderSetup(){
+  const shared = !!store.api;
+  let h = `<div class="card"><h3>Add a game or session</h3>
+    <div class="row"><div class="grow"><label class="lbl" for="ndate">Date</label><input type="date" id="ndate" value="${today()}"></div>
+    <div class="grow"><label class="lbl" for="ntype">Type</label><select id="ntype"><option>Game</option><option>Training</option></select></div></div>
+    <div><label class="lbl" for="nlabel">Name</label><input type="text" id="nlabel" placeholder="e.g. vs Example FC, or Tuesday session" maxlength="60"></div>
+    <button class="btn primary" data-act="addev">Add and open for players</button></div>`;
+
+  h += `<div class="card"><h3>Sessions</h3>` + (S.events.length ? S.events.map(e => `<div class="ev"><div class="grow"><b>${esc(fmtDate(e.date))} · ${esc(e.type)}</b> <span class="muted">${esc(e.label)}</span></div>
+     <span class="chip ${e.open?"good":"plain"}">${e.open?"Open":"Closed"}</span>
+     <button class="btn small" data-act="toggle" data-id="${esc(e.id)}">${e.open?"Close":"Open"}</button>
+     <button class="btn small danger" data-act="delev" data-id="${esc(e.id)}">${ui.confirmDel===e.id?"Tap again to delete":"Delete"}</button></div>`).join("") : `<p class="muted" style="margin:0">None yet.</p>`) + `</div>`;
+
+  h += `<div class="card"><h3>Roster</h3><label class="lbl" for="roster">One player per line (first name or nickname is enough)</label>
+    <textarea id="roster" rows="8">${esc(S.roster.join("\n"))}</textarea><button class="btn" data-act="saveroster">Save roster</button></div>`;
+
+  h += `<div class="card"><h3>Share with players</h3>
+    ${shared ? `<p class="small" style="margin:0">Answers go to your Google Sheet. Post this link in TeamSnap:</p>` :
+      `<div class="notice warn small"><b>This phone only.</b> Right now answers are saved on this device, so pass the phone around (handy before training). To let players answer on their own phones, connect a Google Sheet below.</div>`}
+    <pre class="code">${esc(playerLink())}</pre>
+    <div class="row"><button class="btn" data-act="copylink">Copy player link</button><button class="btn" data-act="copymsg">Copy TeamSnap message</button></div></div>`;
+
+  h += `<div class="card"><h3>Google Sheet connection</h3>
+    <p class="small muted" style="margin:0">Paste the web-app URL from your Apps Script (steps in the README). Every coach and player link then shares one set of answers.</p>
+    <input type="url" id="apiurl" value="${esc(store.api)}" placeholder="https://script.google.com/macros/s/…/exec">
+    <div class="row"><button class="btn" data-act="saveapi">Connect</button>${shared?`<button class="btn" data-act="clearapi">Disconnect (use this phone only)</button>`:""}</div></div>`;
+
+  h += `<div class="card"><h3>Export</h3><p class="small muted" style="margin:0">One row per player per session, with self, team and coach scores.</p>
+    <div class="row"><button class="btn" data-act="csvcopy">Copy CSV</button><button class="btn" data-act="csvdl">Download CSV</button></div></div>`;
+
+  h += `<div class="card"><h3>Coach PIN & data</h3><div class="row">
+    <button class="btn" data-act="resetpin">Change PIN</button>
+    ${S.settings.sampleLoaded && !S.settings.sampleCleared ? `<button class="btn danger" data-act="clearsample">${ui.confirmClear?"Tap again to clear sample":"Clear sample team"}</button>`:""}
+    <button class="btn" data-act="lock">Lock coach area</button></div></div>`;
+  return h;
+}
+function csv(){
+  const head = ["date","type","session","result","player",...CS.map(c=>"self_"+c.k),...CS.map(c=>"team_"+c.k),...CS.map(c=>"coach_"+c.k),"best_moment","next_time","coach_note"];
+  const q = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s; };
+  const lines = [head.join(",")];
+  S.events.forEach(e => S.roster.forEach(p => { const r = resp(e.id,p); if (!r) return; const co = coachOf(e.id,p);
+    lines.push([e.date,e.type,e.label,e.result,p,...CS.map(c=>r.self[c.k]),...CS.map(c=>r.team[c.k]),...CS.map(c=>co[c.k]),r.best,r.change,co.note].map(q).join(",")); }));
+  return lines.join("\n");
+}
+
+/* ===== Render + events =================================================== */
+function view(){ return location.hash === "#coach" ? "coach" : "player"; }
+function render(){
+  const v = view();
+  $("#tab-player").setAttribute("aria-current", v==="player" ? "page" : "false");
+  $("#tab-coach").setAttribute("aria-current", v==="coach" ? "page" : "false");
+  $("#app").innerHTML = v === "coach" ? renderCoach() : renderPlayer();
+}
+window.addEventListener("hashchange", render);
+
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.dataset.field && ui.form) ui.form[t.dataset.field] = t.value;
+});
+document.addEventListener("change", async e => {
+  const t = e.target, a = t.dataset.act;
+  if (a === "pev"){ ui.eventId = t.value; ui.form = null; render(); }
+  if (a === "rev"){ ui.reviewEvent = t.value; render(); }
+  if (a === "hp"){ ui.historyPlayer = t.value; render(); }
+  if (a === "crate"){
+    const id = t.dataset.ev+"|"+t.dataset.p; const cur = {...(S.coach[id]||{})};
+    cur[t.dataset.k] = t.value ? +t.value : null;
+    await store.put("coach", id, cur); reduce(); render();
+  }
+  if (a === "cnote"){ const id = t.dataset.ev+"|"+t.dataset.p; await store.put("coach", id, {...(S.coach[id]||{}), note:t.value.slice(0,300)}); reduce(); toast("Note saved"); }
+  if (a === "result"){ const ev = S.events.find(x => x.id === t.dataset.id); await store.put("event", ev.id, {...ev, result:t.value.slice(0,20)}); reduce(); render(); }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.target.id === "pin" || e.target.id === "newpin")) { e.preventDefault(); document.querySelector(`[data-act="${e.target.id==="pin"?"unlock":"setpin"}"]`)?.click(); }
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]"); if (!b || b.tagName === "SELECT" || b.tagName === "INPUT") return;
+  const a = b.dataset.act;
+  if (a !== "delev") ui.confirmDel = null;
+  if (a !== "clearsample") ui.confirmClear = false;
+
+  if (a === "me"){ ui.player = b.dataset.p; if (store.api) lsSet(LS+".me", ui.player); ui.form = null; render(); document.getElementById("h-compete")?.scrollIntoView({behavior:"smooth", block:"center"}); }
+  if (a === "rate"){
+    const {c, who} = b.dataset, v = +b.dataset.v; ui.form[who][c] = v;
+    b.parentElement.querySelectorAll("button").forEach(x => { const n = +x.dataset.v; x.className = n===v?"on":n<v?"fill":""; x.setAttribute("aria-checked", n===v); });
+    $(`#a-${who}-${c}`).textContent = v+"/10 · "+ANCHOR(v);
+    const lbl = document.querySelector('label[for="best"]');
+    if (lbl){ const high = CS.filter(x => ui.form.self[x.k] >= 9).map(x => x.n);
+      lbl.textContent = high.length ? `You gave yourself 9+ in ${high.join(", ")}. What did a coach or teammate see you do?` : "My best moment (something you actually did)"; }
+  }
+  if (a === "submit"){
+    const f = ui.form, err = $("#formerr");
+    const miss = CS.filter(c => !f.self[c.k] || !f.team[c.k]).map(c => c.n);
+    if (miss.length){ err.textContent = "Add both scores for: " + miss.join(", "); return; }
+    if (CS.some(c => f.self[c.k] >= 9) && f.best.trim().length < 8){ err.textContent = "You gave yourself a 9 or 10. Back it up: describe something you actually did."; $("#best").focus(); return; }
+    if (f.change.trim().length < 5){ err.textContent = "Add one thing you'll do differently next time."; $("#change").focus(); return; }
+    b.disabled = true; b.textContent = "Sending…";
+    const ok = await store.put("response", ui.eventId+"|"+ui.player, {eventId:ui.eventId, player:ui.player, self:f.self, team:f.team, best:f.best.trim().slice(0,300), change:f.change.trim().slice(0,300), ts:Date.now()});
+    reduce(); ui.submitted = true; ui.form = null; render(); window.scrollTo({top:0});
+    toast(ok ? "Sent to your coach" : "Saved on this phone. It will send when you're back online.");
+  }
+  if (a === "edit"){ ui.submitted = false; ui.form = null; render(); }
+  if (a === "notme"){ ui.submitted = false; ui.player = ""; ui.form = null; lsSet(LS+".me",""); render(); window.scrollTo({top:0}); }
+
+  if (a === "setpin"){ const v = $("#newpin").value.trim(); if (v.length < 4){ toast("Use at least 4 digits"); return; }
+    await store.put("settings","main",{...S.settings, pin:hash(v)}); reduce(); ui.coachOk = true; render(); }
+  if (a === "unlock"){ if (hash($("#pin").value.trim()) === S.settings.pin){ ui.coachOk = true; render(); } else $("#pinerr").textContent = "That PIN doesn't match."; }
+  if (a === "resetpin"){ await store.put("settings","main",{...S.settings, pin:""}); reduce(); ui.coachOk = false; render(); }
+  if (a === "lock"){ ui.coachOk = false; location.hash = "#player"; }
+  if (a === "ctab"){ ui.coachTab = b.dataset.t; render(); }
+
+  if (a === "addev"){
+    const ev = {id:uid(), date:$("#ndate").value || today(), type:$("#ntype").value, label:$("#nlabel").value.trim().slice(0,60), result:"", open:true, created:Date.now()};
+    await store.put("event", ev.id, ev); reduce(); ui.reviewEvent = ev.id; toast("Session added and open"); render();
+  }
+  if (a === "toggle"){ const ev = S.events.find(x => x.id === b.dataset.id); await store.put("event", ev.id, {...ev, open:!ev.open}); reduce(); render(); }
+  if (a === "delev"){
+    if (ui.confirmDel !== b.dataset.id){ ui.confirmDel = b.dataset.id; render(); return; }
+    const ev = S.events.find(x => x.id === b.dataset.id); await store.put("event", ev.id, {...ev, deleted:true}); ui.confirmDel = null; reduce(); render();
+  }
+  if (a === "saveroster"){
+    const names = [...new Set($("#roster").value.split("\n").map(s => s.trim().slice(0,40)).filter(Boolean))];
+    await store.put("roster","main",{names}); reduce(); toast(`Roster saved: ${names.length} players`); render();
+  }
+  if (a === "clearsample"){
+    if (!ui.confirmClear){ ui.confirmClear = true; render(); return; }
+    for (const ev of S.events.filter(x => x.sample)) await store.put("event", ev.id, {...ev, deleted:true});
+    if (S.rosterSample) await store.put("roster","main",{names:[]});
+    await store.put("settings","main",{...S.settings, sampleCleared:true});
+    ui.confirmClear = false; reduce(); toast("Sample cleared. Add your roster next."); render();
+  }
+  if (a === "copylink") copy(playerLink());
+  if (a === "copymsg"){
+    const ev = openEvents()[0];
+    copy(`4 C's check-in${ev ? ` for ${fmtDate(ev.date)} (${ev.type}${ev.label?" "+ev.label:""})` : ""}: rate yourself and the team out of 10 on Compete, Communicate, Care and Consistency. Be honest. Winning doesn't make it a 10. Takes 2 minutes: ${playerLink()}`);
+  }
+  if (a === "saveapi"){
+    const v = $("#apiurl").value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(v)){ toast("That doesn't look like an Apps Script web-app URL"); return; }
+    lsSet(LS+".api", v); store.api = v; await store.load(); reduce();
+    toast(store.online ? "Connected to the Google Sheet" : "Couldn't reach that URL. Check the deployment settings."); render();
+  }
+  if (a === "clearapi"){ lsSet(LS+".api",""); store.api = ""; await store.load(); reduce(); render(); }
+  if (a === "csvcopy") copy(csv());
+  if (a === "csvdl"){
+    try { const url = URL.createObjectURL(new Blob([csv()],{type:"text/csv"})); const l = document.createElement("a"); l.href = url; l.download = `4cs-${today()}.csv`; document.body.appendChild(l); l.click(); l.remove(); setTimeout(()=>URL.revokeObjectURL(url), 2000); }
+    catch(err){ toast("Download blocked here. Use Copy CSV."); }
+  }
+});
+
+/* ===== Boot ============================================================== */
+(async function boot(){
+  store.init();
+  if (store.api) ui.player = lsGet(LS+".me", "");
+  await store.load(); reduce();
+  if (!store.api && !store.log.length) { await seedSample(); reduce(); }
+  render();
+  window.addEventListener("online", async () => { if (await store.flush()) toast("Queued answers sent"); });
+  if (store.api) setInterval(async () => { if (document.hidden || view() !== "coach" || !ui.coachOk) return;
+    const a = document.activeElement; if (a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return;
+    await store.load(); reduce(); render(); }, 30000);
+})();
+</script>
+</body>
+</html>

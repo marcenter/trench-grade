@@ -14,6 +14,10 @@
 // the Sheet stays readable: one row per player per session.
 
 const APP_URL = 'https://raw.githubusercontent.com/marcenter/trench-grade/claude/sharp-knuth-lie75n/four-cs/index.html';
+// Optional: filled in on first load if the Sheet has no roster / team name yet.
+const TEAM_NAME = '';
+const ROSTER = [];
+
 const SHEET_ID = ''; // leave empty when the script is opened from the Sheet (Extensions > Apps Script)
 const KINDS = ['roster', 'event', 'response', 'coach', 'settings'];
 const CS = [['compete', 'Compete'], ['communicate', 'Communicate'], ['care', 'Care'], ['consistency', 'Consistency']];
@@ -60,7 +64,15 @@ function readLog_() {
   return rows;
 }
 
-function getRows() { return { ok: true, rows: readLog_() }; }
+function getRows() {
+  let rows = readLog_();
+  const has = function (kind) { return rows.some(function (r) { return r.kind === kind && r.id === 'main'; }); };
+  let seeded = false;
+  if (ROSTER.length && !has('roster')) { addRow({ kind: 'roster', id: 'main', data: { names: ROSTER } }); seeded = true; }
+  if (TEAM_NAME && !has('settings')) { addRow({ kind: 'settings', id: 'main', data: { team: TEAM_NAME } }); seeded = true; }
+  if (seeded) rows = readLog_();
+  return { ok: true, rows: rows };
+}
 
 function addRow(b) {
   if (!b || KINDS.indexOf(b.kind) < 0 || !b.id) return { ok: false, error: 'bad row' };

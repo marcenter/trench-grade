@@ -114,7 +114,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:5px;pad
 
 <header class="band"><div class="band-in">
   <div class="mark" aria-hidden="true">4C</div>
-  <div class="grow"><h1>4 C's Check-In</h1><p>U12/U13 AA · <span id="sync">Loading…</span></p></div>
+  <div class="grow"><h1>4 C's Check-In</h1><p><span id="teamname">4 C's Framework</span> · <span id="sync">Loading…</span></p></div>
   <nav class="tabs" aria-label="Sections"><a href="#coach" id="tab-coach">Coach</a><a href="#player" id="tab-player">Player</a></nav>
 </div></header>
 <main class="wrap" id="app" aria-live="polite"><div class="card"><p class="muted">Loading the team…</p></div></main>
@@ -521,6 +521,7 @@ function renderSetup(){
      <button class="btn small" data-act="toggle" data-id="${esc(e.id)}">${e.open?"Close":"Open"}</button>
      <button class="btn small danger" data-act="delev" data-id="${esc(e.id)}">${ui.confirmDel===e.id?"Tap again to delete":"Delete"}</button></div>`).join("") : `<p class="muted" style="margin:0">None yet.</p>`) + `</div>`;
 
+  h += `<div class="card"><h3>Team name</h3><div class="row"><input type="text" id="teamin" class="grow" style="width:auto;flex:1 1 160px" maxlength="40" value="${esc(S.settings.team||"")}" placeholder="e.g. U11 Boys Saints"><button class="btn" data-act="saveteam">Save</button></div></div>`;
   h += `<div class="card"><h3>Roster</h3><label class="lbl" for="roster">One player per line (first name or nickname is enough)</label>
     <textarea id="roster" rows="8">${esc(S.roster.join("\n"))}</textarea><button class="btn" data-act="saveroster">Save roster</button></div>`;
 
@@ -565,6 +566,7 @@ function csv(){
 function view(){ return location.hash === "#player" ? "player" : "coach"; }
 function render(){
   const v = view();
+  $("#teamname").textContent = S.settings.team || "4 C's Framework";
   $("#tab-player").setAttribute("aria-current", v==="player" ? "page" : "false");
   $("#tab-coach").setAttribute("aria-current", v==="coach" ? "page" : "false");
   $("#app").innerHTML = v === "coach" ? renderCoach() : renderPlayer();
@@ -664,6 +666,7 @@ document.addEventListener("click", async e => {
     await store.put("settings","main",{...S.settings, sampleCleared:true});
     ui.confirmClear = false; reduce(); toast("Sample cleared. Add your roster next."); render();
   }
+  if (a === "saveteam"){ store.put("settings","main",{...S.settings, team:$("#teamin").value.trim().slice(0,40)}); reduce(); toast("Team name saved"); render(); }
   if (a === "copylink") copy(playerLink());
   if (a === "copycoach") copy(coachLink());
   if (a === "copymsg"){

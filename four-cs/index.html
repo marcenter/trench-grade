@@ -28,6 +28,7 @@
   --gold:#f5bd12; --gold-text:#f5bd12; --on-gold:#111316; --band:#000000; --on-band:#f6f6f4;
   --good:#5fd39a; --good-soft:#123222; --warn:#f0b35a; --warn-soft:#3a2a10; --bad:#ff8a80; --bad-soft:#3d1714;
   color-scheme:dark}
+[hidden]{display:none!important}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{touch-action:manipulation}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body)}
@@ -94,7 +95,7 @@ textarea{min-height:76px;resize:vertical}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;font-size:13px;width:100%}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
-th{font:700 11px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+th{white-space:normal;font:700 11px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 td:first-child,th:first-child{text-align:left}
 .ev{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px}
 .ev:first-of-type{border-top:0;padding-top:0}
@@ -108,6 +109,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:5px;pad
 .recname{font:800 34px/1 var(--display);letter-spacing:.01em;overflow-wrap:anywhere}
 .recc{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}
 .band p #sync{opacity:1}
+.spark{display:block;max-width:100%}
 .big{font:800 54px/1 var(--display);color:var(--gold-text);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:no-preference){.scale button{transition:background .12s,border-color .12s}}
 </style>
@@ -121,13 +123,6 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:5px;pad
 <div class="toast" id="toast" hidden></div>
 
 <script>
-/* ===== Config ============================================================
-   Best: run this page from Apps Script (Code.gs + this file), so one link serves
-   the app and saves to your Google Sheet. If you host the page elsewhere instead,
-   paste the Apps Script web-app URL here or open the page once with ?api=<url>.
-   Leave empty to keep everything on this device. */
-const CONFIG = { api: "" };
-
 const CS = [
   {k:"compete",     n:"Compete",     d:"Max effort in every moment and enjoying the process. High standards, and following through. Win it or end it."},
   {k:"communicate", n:"Communicate", d:"Figuring things out with teammates, listening to coaches, and saying what you think and feel clearly."},
@@ -152,41 +147,34 @@ const hash = s => { let h = 5381; for (const c of String(s)) h = ((h<<5)+h+c.cha
 let toastT; function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2600); }
 async function copy(text){ try { await navigator.clipboard.writeText(text); toast("Copied"); } catch(e){ toast("Copy blocked here. Select the text and copy it."); } }
 
-/* ===== Storage: an append-only log, kept locally or in a Google Sheet ====
-   Served from Apps Script (Code.gs): talks to the Sheet through google.script.run.
-   Hosted elsewhere with CONFIG.api or ?api=: talks to the same script over fetch.
-   Neither: everything stays on this phone. */
+/* ===== Storage: an append-only log, kept on this phone or in a Google Sheet ====
+   Served from Apps Script (Code.gs): every call carries this link's key, and the
+   script decides what this link may read and write. Otherwise: this phone only. */
 const GAS = !!(window.google && google.script && google.script.run);
 const gs = (fn, ...args) => new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args));
+let ROLE = GAS ? "loading" : "local";   // local | coach | player | none | error
+let AUTH = {}, ME = "";
+const isCoach = () => ROLE === "coach" || ROLE === "local";
 const store = {
   api: "", log: [], pending: [], online: true, flushing: null, info: {},
   init(){
-    if (GAS) this.api = "gas";
-    else {
-      try { const p = new URLSearchParams(location.search).get("api"); if (p) lsSet(LS+".api", p); } catch(e){}
-      this.api = lsGet(LS+".api", "") || CONFIG.api || "";
-    }
-    this.pending = lsGet(LS+".pending", []);
+    this.api = GAS ? "gas" : "";
+    this.pending = GAS ? lsGet(LS+".pending."+(AUTH.k||AUTH.p||""), []) : [];
   },
-  async remote(row){
-    if (GAS) return gs("addRow", row);
-    const r = await fetch(this.api, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(row)});
-    return r.json();
-  },
-  async fetchRows(){
-    if (GAS) return gs("getRows");
-    const r = await fetch(this.api, {cache:"no-store"}); return r.json();
-  },
+  savePending(){ lsSet(LS+".pending."+(AUTH.k||AUTH.p||""), this.pending); },
+  remote(row){ return gs("addRow", AUTH, row); },
+  fetchRows(){ return gs("getRows", AUTH); },
   async load(){
     if (!this.api){ this.log = lsGet(LS, []); syncBadge(); return; }
+    const ck = LS+".cache."+(AUTH.k||AUTH.p||"");
     try {
       await this.flush();
       const j = await this.fetchRows();
       if (!j || !j.ok) throw new Error("bad response");
       this.log = j.rows.concat(this.pending);
-      lsSet(LS+".cache", j.rows); this.online = true;
+      lsSet(ck, j.rows); this.online = true;
     } catch(e){
-      this.log = lsGet(LS+".cache", []).concat(this.pending); this.online = false;
+      this.log = lsGet(ck, []).concat(this.pending); this.online = false;
     }
     syncBadge();
   },
@@ -194,7 +182,7 @@ const store = {
     const row = {ts:new Date().toISOString(), kind, id, data};
     this.log.push(row);
     if (!this.api){ lsSet(LS, this.log); return true; }
-    this.pending.push(row); lsSet(LS+".pending", this.pending);
+    this.pending.push(row); this.savePending();
     this.flush();             // send in the background so the next player isn't kept waiting
     return true;
   },
@@ -205,7 +193,7 @@ const store = {
         let j;
         try { j = await this.remote(this.pending[0]); } catch(e){ this.online = false; return false; }
         if (j && j.ok === false) console.warn("Sheet rejected a row:", j.error);   // drop it rather than block the queue
-        this.pending.shift(); lsSet(LS+".pending", this.pending); this.online = true;
+        this.pending.shift(); this.savePending(); this.online = true;
       }
       return true;
     };
@@ -223,7 +211,7 @@ function syncBadge(){
   el.textContent = !store.api ? "Saving on this phone only"
     : n && !store.online ? `Offline · ${n} waiting to send`
     : n ? `Saving to Google Sheet…`
-    : store.online ? "Saved to Google Sheet ✓" : "Can't reach Google Sheet";
+    : store.online ? (ROLE === "player" ? "Saved ✓" : "Saved to Google Sheet ✓") : "Can't reach Google Sheet";
 }
 
 /* Fold the log into current state; the latest row per kind+id wins. */
@@ -270,7 +258,8 @@ async function seedSample(){
 const ui = {
   player: "", eventId: "", form: null, submitted: false,
   coachOk: false, coachTab: "record", reviewEvent: "", historyPlayer: "",
-  recEvent: "", recPlayer: "", formKey: ""
+  recEvent: "", recPlayer: "", formKey: "",
+  mineEdit: false, preview: "", repScope: "season", links: null
 };
 function blankForm(){ const s={}, t={}; CS.forEach(c => { s[c.k]=0; t[c.k]=0; }); return {self:s, team:t, best:"", change:""}; }
 
@@ -297,9 +286,15 @@ function renderPlayer(){
   h += `</div>`;
   if (!ui.player || !S.roster.includes(ui.player)) return h;
 
-  if (!ui.form){ const r = resp(ev.id, ui.player); ui.form = r ? JSON.parse(JSON.stringify({self:r.self, team:r.team, best:r.best||"", change:r.change||""})) : blankForm(); }
-  const f = ui.form;
-  h += `<div class="notice info small"><b>Be honest, not nice.</b> A 10 means every single moment, and your teammates and coaches would say the same. Winning doesn't make it a 10. How <i>you</i> played and behaved does.</div>`;
+  return h + formCards(ev, ui.player);
+}
+function loadForm(ev, p){
+  if (!ui.form){ const r = resp(ev.id, p); ui.form = r ? JSON.parse(JSON.stringify({self:r.self, team:r.team, best:r.best||"", change:r.change||""})) : blankForm(); }
+  return ui.form;
+}
+function formCards(ev, p){
+  const f = loadForm(ev, p);
+  let h = `<div class="notice info small"><b>Be honest, not nice.</b> A 10 means every single moment, and your teammates and coaches would say the same. Winning doesn't make it a 10. How <i>you</i> played and behaved does.</div>`;
   CS.forEach(c => {
     h += `<section class="card" aria-labelledby="h-${c.k}">
       <div><div class="c-head"><span class="c-letter" aria-hidden="true">${c.n[0]}</span><h3 id="h-${c.k}">${c.n}</h3></div><p class="c-desc">${esc(c.d)}</p></div>
@@ -323,6 +318,145 @@ function scaleRow(c, who, label, v){
   for (let i=1;i<=10;i++) b += `<button type="button" role="radio" aria-checked="${i===v}" aria-label="${label} ${c.n} ${i} out of 10" class="${i===v?"on":i<v?"fill":""}" data-act="rate" data-c="${c.k}" data-who="${who}" data-v="${i}">${i}</button>`;
   return `<div><div class="who">${label}<b id="a-${who}-${c.k}">${v?v+"/10 · ":""}${ANCHOR(v)}</b></div><div class="scale" role="radiogroup" aria-label="${label}: ${c.n}">${b}</div></div>`;
 }
+const first = p => String(p).split(" ")[0];
+
+/* ===== A player's own page (personal link): check-in + family report ===== */
+function renderMine(p){
+  ui.player = p;
+  const open = S.events.filter(e => e.open);
+  let h = `<div class="card"><h2>Hi ${esc(first(p))}</h2><p class="small muted" style="margin:0">This is your own page. Only you, your family and your coaches can see it.</p></div>`;
+  if (!open.length){
+    h += `<div class="card"><h3>No check-in open right now</h3><p class="muted small" style="margin:0">Your coach opens one after each game or session. Come back to this same link then.</p></div>`;
+  } else {
+    if (!open.some(e => e.id === ui.eventId)) ui.eventId = (open.find(e => !resp(e.id,p)) || open[0]).id;
+    const ev = open.find(e => e.id === ui.eventId), r = resp(ev.id, p);
+    h += `<div class="card"><h3>Check-in</h3>` + (open.length > 1
+      ? `<select id="pev" data-act="pev" aria-label="Which session">${open.map(e => `<option value="${esc(e.id)}" ${e.id===ev.id?"selected":""}>${esc(fmtDate(e.date))} · ${esc(e.type)} ${esc(e.label)}${resp(e.id,p)?" ✓":""}</option>`).join("")}</select>`
+      : `<p class="small" style="margin:0"><b>${esc(fmtDate(ev.date))} · ${esc(ev.type)} ${esc(ev.label)}</b></p>`);
+    if (r && !ui.mineEdit){
+      h += `<p class="small muted" style="margin:0">Done ✓ You can change your answers until your coach closes this check-in.</p>
+        <div class="stats"><span></span><span class="h">Me</span><span class="h">Team</span><span></span>
+        ${CS.map(c => `<span>${c.n}</span><span class="v">${r.self[c.k]||"–"}</span><span class="v">${r.team[c.k]||"–"}</span><span></span>`).join("")}</div>
+        <button class="btn" data-act="edit">Change my answers</button></div>`;
+    } else {
+      h += `</div>` + formCards(ev, p);
+    }
+  }
+  return h + familyReport(p);
+}
+
+function spark(series, w=96, hgt=26){
+  const pts = series.map((v,i) => v==null ? null : [series.length<2 ? w/2 : 4 + i*(w-8)/(series.length-1), hgt-3 - (v-1)/9*(hgt-6)]);
+  const line = pts.filter(Boolean).map(q => q.map(n => n.toFixed(1)).join(",")).join(" ");
+  const last = pts.filter(Boolean).pop();
+  return `<svg class="spark" viewBox="0 0 ${w} ${hgt}" width="${w}" height="${hgt}" aria-hidden="true"><polyline points="${line}" fill="none" stroke="var(--gold-text)" stroke-width="2" stroke-linejoin="round"/>${last?`<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.6" fill="var(--gold-text)"/>`:""}</svg>`;
+}
+
+function familyData(p){
+  const share = S.settings.shareCoach !== false || isCoach();
+  const evs = S.events.filter(e => resp(e.id,p)).slice().reverse();   // oldest first
+  const sAvg = CS.map(c => avg(evs.map(e => resp(e.id,p).self[c.k])));
+  const cAvg = CS.map(c => share ? avg(evs.map(e => coachOf(e.id,p)[c.k])) : null);
+  const basis = cAvg.some(x => x != null) ? cAvg : sAvg;
+  const ranked = CS.map((c,i) => ({c, v:basis[i]})).filter(x => x.v != null).sort((a,b) => b.v-a.v);
+  const spread = ranked.length > 1 && ranked[0].v - ranked[ranked.length-1].v >= 0.5;
+  return {share, evs, sAvg, cAvg, strong: spread ? ranked[0] : null, grow: spread ? ranked[ranked.length-1] : null,
+    msgs: evs.slice().reverse().filter(e => coachOf(e.id,p).family).map(e => ({e, t: coachOf(e.id,p).family})),
+    goals: evs.slice().reverse().filter(e => resp(e.id,p).change).slice(0,3).map(e => ({e, t: resp(e.id,p).change}))};
+}
+function familyReport(p){
+  const d = familyData(p), fn = esc(first(p));
+  let h = `<div class="card"><h2>Progress report</h2><p class="small muted" style="margin:0">For ${esc(p)} and family. Scores are out of 10.</p>`;
+  if (!d.evs.length) return h + `<p class="muted" style="margin:0">The report fills in after ${fn}'s first check-in.</p></div>`;
+  const showCoach = d.cAvg.some(x => x != null);
+  h += `<div class="stats" style="grid-template-columns:auto repeat(${showCoach?3:2},minmax(0,1fr))"><span></span><span class="h">${fn}</span>${showCoach?`<span class="h">Coach</span>`:""}<span class="h">Trend</span>
+    ${CS.map((c,i) => `<span>${c.n}</span><span class="v">${f1(d.sAvg[i])}</span>${showCoach?`<span class="v">${f1(d.cAvg[i])}</span>`:""}<span>${spark(d.evs.map(e => resp(e.id,p).self[c.k] || null))}</span>`).join("")}</div>
+    <p class="small muted" style="margin:0">Averages over ${d.evs.length} check-in${d.evs.length>1?"s":""}. Trend shows ${fn}'s own scores, oldest to newest.</p>`;
+  if (d.strong) h += `<p style="margin:0"><b>Strongest:</b> ${d.strong.c.n}${d.grow && d.grow.c !== d.strong.c ? ` &nbsp;·&nbsp; <b>Working on:</b> ${d.grow.c.n}` : ""}</p>`;
+  if (d.msgs.length) h += `<h3>From the coaches</h3>` + d.msgs.map(m => `<p class="quote"><b>${esc(fmtDate(m.e.date))}:</b> ${esc(m.t)}</p>`).join("");
+  if (d.goals.length) h += `<h3>${fn}'s goals</h3>` + d.goals.map(g => `<p class="quote"><b>${esc(fmtDate(g.e.date))}:</b> ${esc(g.t)}</p>`).join("");
+  if (d.grow) h += `<div class="notice info small"><b>Talk about it at home:</b> "What's one thing you did this week that showed ${esc(d.grow.c.n)}?" and "What would a 10 in ${esc(d.grow.c.n)} look like for you?"</div>`;
+  return h + `</div>`;
+}
+function familyText(p){
+  const d = familyData(p), team = S.settings.team || "the team";
+  const L = [`${p}: 4 C's progress report (${team})`, ""];
+  if (!d.evs.length) return L.concat(["No check-ins yet."]).join("\n");
+  CS.forEach((c,i) => L.push(`${c.n}: ${f1(d.sAvg[i])} self${d.cAvg[i]!=null ? `, ${f1(d.cAvg[i])} coach` : ""}`));
+  L.push(`(averages over ${d.evs.length} check-ins, out of 10)`);
+  if (d.strong) L.push("", `Strongest: ${d.strong.c.n}` + (d.grow && d.grow.c !== d.strong.c ? `. Working on: ${d.grow.c.n}` : ""));
+  if (d.msgs.length) L.push("", "From the coaches:", ...d.msgs.map(m => `- ${fmtDate(m.e.date)}: ${m.t}`));
+  if (d.goals.length) L.push("", `${first(p)}'s goals:`, ...d.goals.map(g => `- ${g.t}`));
+  return L.join("\n");
+}
+
+/* ===== Coach report: season or one session ===== */
+function reportData(){
+  const scope = ui.repScope === "season" || !S.events.some(e => e.id === ui.repScope) ? "season" : ui.repScope;
+  const evs = (scope === "season" ? S.events.slice() : S.events.filter(e => e.id === scope)).reverse();   // oldest first
+  const R = [];  // every response in scope
+  evs.forEach(e => S.roster.forEach(p => { const r = resp(e.id,p); if (r) R.push({e, p, r, co: coachOf(e.id,p)}); }));
+  const team = CS.map(c => ({c,
+    self: avg(R.map(x => x.r.self[c.k])), view: avg(R.map(x => x.r.team[c.k])),
+    coachP: avg(R.map(x => x.co[c.k])), coachT: avg(evs.map(e => coachOf(e.id,"_team")[c.k])),
+    trend: evs.map(e => avg(R.filter(x => x.e === e).map(x => x.r.self[c.k])))}));
+  const players = S.roster.map(p => {
+    const mine = R.filter(x => x.p === p);
+    const s = avg(mine.map(x => avg(CS.map(c => x.r.self[c.k])))), co = avg(mine.map(x => avg(CS.map(c => x.co[c.k]))));
+    const withCoach = mine.filter(x => avg(CS.map(c => x.co[c.k])) != null);
+    const firstC = withCoach.length > 1 ? avg(CS.map(c => withCoach[0].co[c.k])) : null, lastC = withCoach.length > 1 ? avg(CS.map(c => withCoach[withCoach.length-1].co[c.k])) : null;
+    return {p, n: mine.length, s, co, gap: s!=null && co!=null ? s-co : null, delta: firstC!=null && lastC!=null ? lastC-firstC : null,
+      goal: mine.length ? mine[mine.length-1].r.change : ""};
+  });
+  return {scope, evs, R, team, players,
+    over: players.filter(x => x.gap != null && x.gap >= FLAG).sort((a,b) => b.gap-a.gap),
+    under: players.filter(x => x.gap != null && x.gap <= -FLAG).sort((a,b) => a.gap-b.gap),
+    improved: players.filter(x => x.delta != null && x.delta >= 1).sort((a,b) => b.delta-a.delta).slice(0,3),
+    standouts: players.filter(x => x.co != null).sort((a,b) => b.co-a.co).slice(0,3),
+    support: players.filter(x => x.co != null).sort((a,b) => a.co-b.co).slice(0,3),
+    missing: players.filter(x => x.n < evs.length).sort((a,b) => a.n-b.n)};
+}
+function renderReport(){
+  if (!S.events.length) return `<div class="card"><p class="muted" style="margin:0">The report fills in after your first session.</p></div>`;
+  const d = reportData();
+  let h = `<div class="card"><label class="lbl" for="repscope">Report for</label><select id="repscope" data-act="repscope">
+    <option value="season" ${d.scope==="season"?"selected":""}>Season to date (${S.events.length} session${S.events.length>1?"s":""})</option>
+    ${S.events.map(e => `<option value="${esc(e.id)}" ${d.scope===e.id?"selected":""}>${esc(fmtDate(e.date))} · ${esc(e.type)} ${esc(e.label)}</option>`).join("")}</select>
+    <p class="small muted" style="margin:0">${d.R.length} check-ins from ${new Set(d.R.map(x => x.p)).size} of ${S.roster.length} players.</p>
+    <button class="btn" data-act="repcopy">Copy report as text</button></div>`;
+  h += `<div class="card"><h3>Team, out of 10</h3><div class="scroll"><table><thead><tr><th></th><th>Self</th><th>Team (players)</th><th>Coach on players</th><th>Coach on team</th>${d.evs.length>1?"<th>Self trend</th>":""}</tr></thead><tbody>
+    ${d.team.map(t => `<tr><td><b>${t.c.n}</b></td><td>${f1(t.self)}</td><td>${f1(t.view)}</td><td>${f1(t.coachP)}</td><td>${f1(t.coachT)}</td>${d.evs.length>1?`<td>${spark(t.trend)}</td>`:""}</tr>`).join("")}
+    </tbody></table></div>`;
+  const ranked = d.team.filter(t => (t.coachP ?? t.self) != null).sort((a,b) => (a.coachP ?? a.self)-(b.coachP ?? b.self));
+  const low = ranked.length > 1 && (ranked[ranked.length-1].coachP ?? ranked[ranked.length-1].self) - (ranked[0].coachP ?? ranked[0].self) >= 0.5 ? ranked[0] : null;
+  if (low) h += `<p class="small" style="margin:0"><b>Team focus:</b> ${low.c.n} is the lowest-rated C${low.coachP!=null?" by coaches":""}.</p>`;
+  h += `</div>`;
+  const li = (arr, fmt) => arr.length ? arr.map(x => `<span class="chip plain">${esc(x.p)} ${fmt(x)}</span>`).join(" ") : `<span class="small muted">None</span>`;
+  h += `<div class="card"><h3>Players</h3>
+    <div><p class="small" style="margin:0 0 4px"><b>Rating themselves too high</b> (self avg ${FLAG}+ above coach)</p>${li(d.over, x => "+"+f1(x.gap))}</div>
+    <div><p class="small" style="margin:0 0 4px"><b>Selling themselves short</b></p>${li(d.under, x => f1(x.gap))}</div>
+    ${d.scope==="season"?`<div><p class="small" style="margin:0 0 4px"><b>Most improved</b> (coach avg, first to latest)</p>${li(d.improved, x => "+"+f1(x.delta))}</div>`:""}
+    <div><p class="small" style="margin:0 0 4px"><b>Standouts</b> (highest coach avg)</p>${li(d.standouts, x => f1(x.co))}</div>
+    <div><p class="small" style="margin:0 0 4px"><b>Check in with</b> (lowest coach avg)</p>${li(d.support, x => f1(x.co))}</div>
+    ${d.missing.length?`<div><p class="small" style="margin:0 0 4px"><b>Missed check-ins</b></p>${li(d.missing, x => `${x.n}/${d.evs.length}`)}</div>`:""}
+  </div>`;
+  const goals = d.players.filter(x => x.goal);
+  if (goals.length) h += `<div class="card"><h3>Latest goals</h3>${goals.map(x => `<p class="quote"><b>${esc(x.p)}:</b> ${esc(x.goal)}</p>`).join("")}</div>`;
+  return h;
+}
+function reportText(){
+  const d = reportData(), team = S.settings.team || "Team";
+  const ttl = d.scope === "season" ? `season to date, ${d.evs.length} sessions` : (() => { const e = d.evs[0]; return `${fmtDate(e.date)} ${e.type} ${e.label}${e.result?" ("+e.result+")":""}`; })();
+  const L = [`${team}: 4 C's coach report (${ttl})`, `${d.R.length} check-ins from ${new Set(d.R.map(x => x.p)).size} of ${S.roster.length} players`, "", "Team (players self / players' view of team / coach on players / coach on team):"];
+  d.team.forEach(t => L.push(`- ${t.c.n}: ${f1(t.self)} / ${f1(t.view)} / ${f1(t.coachP)} / ${f1(t.coachT)}`));
+  const nm = (arr, fmt) => arr.length ? arr.map(x => `${x.p} (${fmt(x)})`).join(", ") : "none";
+  L.push("", `Rating themselves too high: ${nm(d.over, x => "+"+f1(x.gap))}`, `Selling themselves short: ${nm(d.under, x => f1(x.gap))}`);
+  if (d.scope === "season") L.push(`Most improved: ${nm(d.improved, x => "+"+f1(x.delta))}`);
+  L.push(`Standouts: ${nm(d.standouts, x => f1(x.co))}`, `Check in with: ${nm(d.support, x => f1(x.co))}`);
+  if (d.missing.length) L.push(`Missed check-ins: ${nm(d.missing, x => x.n+"/"+d.evs.length)}`);
+  return L.join("\n");
+}
+
 function renderThanks(ev){
   const r = resp(ev.id, ui.player) || {self:{},team:{}};
   return `<div class="card"><h2>Thanks, ${esc(ui.player)}</h2>
@@ -330,7 +464,7 @@ function renderThanks(ev){
     <div class="stats"><span></span><span class="h">Me</span><span class="h">Team</span><span></span>
     ${CS.map(c => `<span>${c.n}</span><span class="v">${r.self[c.k]||"–"}</span><span class="v">${r.team[c.k]||"–"}</span><span></span>`).join("")}</div>
     <p class="quote"><b>Next time:</b> ${esc(r.change)}</p>
-    <div class="row">${store.api ? `<button class="btn" data-act="edit">Change my answers</button><button class="btn" data-act="notme">I'm someone else</button>` : `<button class="btn primary" data-act="notme">Pass to the next player</button><button class="btn" data-act="edit">Change my answers</button>`}</div></div>`;
+    <div class="row"><button class="btn primary" data-act="notme">Pass to the next player</button><button class="btn" data-act="edit">Change my answers</button></div></div>`;
 }
 
 /* ===== Coach view ======================================================== */
@@ -339,12 +473,13 @@ function renderCoach(){
     return `<div class="card"><h2>Coach area</h2><label class="lbl" for="pin">PIN</label><input type="password" inputmode="numeric" id="pin" autocomplete="off">
       <button class="btn primary" data-act="unlock">Open</button><p class="small muted" id="pinerr" style="margin:0"></p></div>`;
   }
-  const tabs = [["record","Record"],["review","Review"],["players","Players"],["setup","Setup"]];
+  const tabs = [["record","Record"],["review","Review"],["report","Report"],["players","Players"],["setup","Setup"]];
   let h = `<div class="subtabs" role="group" aria-label="Coach sections">` + tabs.map(([k,n]) => `<button class="btn small" data-act="ctab" data-t="${k}" aria-pressed="${ui.coachTab===k}">${n}</button>`).join("") + `</div>`;
   h += sampleBanner();
   if (store.api && !store.online) h += `<div class="notice warn small">Can't reach the Google Sheet right now. Keep recording: scores are kept on this phone and send when you're back online.</div>`;
   if (ui.coachTab === "record") h += renderRecord();
   if (ui.coachTab === "review") h += renderReview();
+  if (ui.coachTab === "report") h += renderReport();
   if (ui.coachTab === "players") h += renderHistory();
   if (ui.coachTab === "setup") h += renderSetup();
   return h;
@@ -456,7 +591,7 @@ function renderReview(){
   if (tp.length) h += `<div class="card"><h3>Talking points</h3>${tp.map(t => `<p class="small" style="margin:0">${t}</p>`).join("")}</div>`;
 
   // Players
-  h += `<div class="card"><h3>Players</h3><p class="small muted" style="margin:0">Me = their self-rating. Coach = yours (only coaches see it). Red gap = they rated themselves higher than you.</p>`;
+  h += `<div class="card"><h3>Players</h3><p class="small muted" style="margin:0">Me = their self-rating. Coach = yours (families see your averages in their report unless you turn that off in Setup). Red gap = they rated themselves higher than you.</p>`;
   S.roster.forEach(p => {
     const r = resp(ev.id,p), co = coachOf(ev.id,p), g = playerGap(ev,p);
     if (!r){ h += `<div class="pcard"><div class="row"><b>${esc(p)}</b><span class="chip plain">No answer yet</span></div></div>`; return; }
@@ -470,7 +605,8 @@ function renderReview(){
       </div>
       ${r.best?`<p class="quote"><b>Best moment:</b> ${esc(r.best)}</p>`:""}
       ${r.change?`<p class="quote"><b>Next time:</b> ${esc(r.change)}</p>`:""}
-      <input type="text" data-act="cnote" data-ev="${esc(ev.id)}" data-p="${esc(p)}" value="${esc(co.note||"")}" placeholder="Coach note (private)" aria-label="Coach note for ${esc(p)}">
+      <input type="text" data-act="cfam" data-ev="${esc(ev.id)}" data-p="${esc(p)}" value="${esc(co.family||"")}" placeholder="Message for ${esc(first(p))}'s family (they'll see this)" aria-label="Message for ${esc(p)}'s family" maxlength="300">
+      <input type="text" data-act="cnote" data-ev="${esc(ev.id)}" data-p="${esc(p)}" value="${esc(co.note||"")}" placeholder="Coach note (private, coaches only)" aria-label="Private coach note for ${esc(p)}" maxlength="300">
     </div>`;
   });
   h += `</div>`;
@@ -496,20 +632,16 @@ function renderHistory(){
     <div class="scroll"><table><thead><tr><th>Session</th>${CS.map(c => `<th>${c.n}</th>`).join("")}</tr></thead><tbody>
     ${evs.slice().reverse().map(e => { const r = resp(e.id,p), co = coachOf(e.id,p); return `<tr><td>${esc(fmtDate(e.date))} · ${esc(e.type)}</td>${CS.map(c => `<td>${r.self[c.k]||"–"} / ${co[c.k]||"–"}</td>`).join("")}</tr>`; }).join("")}
     </tbody></table></div>
+    <div class="row"><button class="btn small" data-act="preview" data-p="${esc(p)}">See ${esc(first(p))}'s page</button><button class="btn small" data-act="famcopy" data-p="${esc(p)}">Copy family report</button></div>
     <h3>Their "next time" goals</h3>
     ${evs.slice().reverse().map(e => resp(e.id,p).change ? `<p class="quote"><b>${esc(fmtDate(e.date))}:</b> ${esc(resp(e.id,p).change)}</p>` : "").join("")}
   </div>`;
   return h;
 }
 
-function baseLink(hash){
-  if (GAS) return (store.info.url || "") + (hash === "#player" ? "?view=player" : "");
-  const base = location.href.split("#")[0].split("?")[0];
-  return (store.api ? `${base}?api=${encodeURIComponent(store.api)}` : base) + hash;
-}
-const playerLink = () => baseLink("#player"), coachLink = () => baseLink("#coach");
+function sharedPhoneLink(){ return location.href.split("#")[0] + "#player"; }
+const famMsg = (name, url) => `Hi! Here is ${first(name)}'s personal 4 C's link for ${S.settings.team || "the team"}. After games and training, ${first(name)} rates themselves out of 10 on Compete, Communicate, Care and Consistency, and your family progress report is on the same page. This link only opens ${first(name)}'s page, so please keep it in the family. ${url}`;
 function renderSetup(){
-  const shared = !!store.api;
   let h = `<div class="card"><h3>Add a game or session</h3>
     <div class="row"><div class="grow"><label class="lbl" for="ndate">Date</label><input type="date" id="ndate" value="${today()}"></div>
     <div class="grow"><label class="lbl" for="ntype">Type</label><select id="ntype"><option>Game</option><option>Training</option></select></div></div>
@@ -525,21 +657,28 @@ function renderSetup(){
   h += `<div class="card"><h3>Roster</h3><label class="lbl" for="roster">One player per line (first name or nickname is enough)</label>
     <textarea id="roster" rows="8">${esc(S.roster.join("\n"))}</textarea><button class="btn" data-act="saveroster">Save roster</button></div>`;
 
-  h += `<div class="card"><h3>Share with another coach</h3>
-    ${shared ? `<p class="small" style="margin:0">Send this link to Nathaniel or any coach. You'll both record into the same Google Sheet.</p>` :
-      `<div class="notice warn small"><b>This phone only.</b> Scores are saved on this device. To share with another coach and save to Google Sheets, follow the setup steps in the README.</div>`}
-    <pre class="code">${esc(coachLink())}</pre>
-    <div class="row"><button class="btn" data-act="copycoach">Copy coach link</button>
-    ${GAS && /^https:\/\//.test(store.info.sheetUrl||"") ? `<a class="btn" href="${esc(store.info.sheetUrl)}" target="_blank" rel="noopener">Open the Google Sheet</a>` : ""}</div></div>`;
-
-  h += `<div class="card"><h3>Players filling it in themselves</h3><p class="small muted" style="margin:0">Optional. Players open this link on their own phones and answer for themselves.</p>
-    <pre class="code">${esc(playerLink())}</pre>
-    <div class="row"><button class="btn" data-act="copylink">Copy player link</button><button class="btn" data-act="copymsg">Copy TeamSnap message</button></div></div>`;
-
-  if (!GAS) h += `<div class="card"><h3>Google Sheet connection</h3>
-    <p class="small muted" style="margin:0">Paste the web-app URL from your Apps Script (steps in the README). Every coach and player link then shares one set of answers.</p>
-    <input type="url" id="apiurl" value="${esc(store.api)}" placeholder="https://script.google.com/macros/s/…/exec">
-    <div class="row"><button class="btn" data-act="saveapi">Connect</button>${shared?`<button class="btn" data-act="clearapi">Disconnect (use this phone only)</button>`:""}</div></div>`;
+  if (GAS){
+    if (!ui.links){ ui.links = "loading"; gs("getLinks", AUTH).then(j => { ui.links = j && j.ok ? j.links : "error"; if (ui.coachTab === "setup") render(); }).catch(() => { ui.links = "error"; render(); }); }
+    const L = typeof ui.links === "object" && ui.links ? ui.links : null;
+    h += `<div class="card"><h3>Coach link (for Nate)</h3>
+      <p class="small" style="margin:0">Full access to recording, reviews and reports. Send it only to coaches. Add it to your home screen.</p>
+      ${L ? `<pre class="code">${esc(L.coach)}</pre><div class="row"><button class="btn" data-act="copytext" data-text="${esc(L.coach)}">Copy coach link</button>
+        ${/^https:\/\//.test(store.info.sheetUrl||"") ? `<a class="btn" href="${esc(store.info.sheetUrl)}" target="_blank" rel="noopener">Open the Google Sheet</a>` : ""}</div>` : `<p class="small muted">${ui.links==="error"?"Couldn't load links.":"Loading…"}</p>`}</div>`;
+    h += `<div class="card"><h3>Personal links for families</h3>
+      <p class="small" style="margin:0">Each link opens only that player's check-in and progress report, so kids can't open a friend's page. Send each family their own link, e.g. as a private TeamSnap message.</p>
+      ${L ? L.players.map(x => `<div class="ev"><b class="grow">${esc(x.name)}</b><button class="btn small" data-act="copytext" data-text="${esc(famMsg(x.name, x.url))}">Copy message</button><button class="btn small" data-act="copytext" data-text="${esc(x.url)}">Link only</button></div>`).join("") : ""}
+      <p class="small muted" style="margin:0">If a link gets shared around, reset it. Families will need their new link.</p>
+      <div class="row"><button class="btn small danger" data-act="resetlinks" data-w="players">${ui.confirmReset==="players"?"Tap again: new links for every player":"Reset all player links"}</button>
+      <button class="btn small danger" data-act="resetlinks" data-w="coach">${ui.confirmReset==="coach"?"Tap again: new coach link":"Reset coach link"}</button></div></div>`;
+  } else {
+    h += `<div class="card"><h3>Sharing</h3><div class="notice warn small"><b>This phone only.</b> Scores are saved on this device. The coach link for Nate and the personal family links come with the Google Sheet setup (see the README).</div>
+      <p class="small muted" style="margin:0">Pass-the-phone check-in for players: <a href="#player">open the player screen</a>.</p></div>`;
+  }
+  h += `<div class="card"><h3>Family reports</h3>
+    <label class="row small" style="gap:10px"><input type="checkbox" id="sharecoach" data-act="sharecoach" ${S.settings.shareCoach !== false ? "checked" : ""} style="width:22px;height:22px">Show my coach scores in family reports</label>
+    <p class="small muted" style="margin:0">Families always see their child's own scores, goals and your "message for the family". Private coach notes are never shown.</p>
+    <div class="row"><select id="prevp" style="width:auto;flex:1 1 160px" aria-label="Player to preview">${S.roster.map(n => `<option>${esc(n)}</option>`).join("")}</select>
+    <button class="btn" data-act="preview">See their page</button></div></div>`;
 
   h += `<div class="card"><h3>Export</h3><p class="small muted" style="margin:0">One row per player per session, with self, team and coach scores.</p>
     <div class="row"><button class="btn" data-act="csvcopy">Copy CSV</button><button class="btn" data-act="csvdl">Download CSV</button></div></div>`;
@@ -567,6 +706,18 @@ function view(){ return location.hash === "#player" ? "player" : "coach"; }
 function render(){
   const v = view();
   $("#teamname").textContent = S.settings.team || "4 C's Framework";
+  $(".tabs").hidden = !isCoach();
+  if (ROLE === "loading"){ $("#app").innerHTML = `<div class="card"><p class="muted" style="margin:0">Loading…</p></div>`; return; }
+  if (ROLE === "none" || ROLE === "error"){
+    $("#app").innerHTML = `<div class="card"><h2>${ROLE==="error"?"Couldn't reach the team sheet":"This link isn't complete"}</h2>
+      <p class="muted" style="margin:0">${ROLE==="error"?"Check your signal and reload the page.":"Players: use the personal link your coach sent your family. Coaches: open the Google Sheet and use the coach link in the Links tab."}</p></div>`;
+    return;
+  }
+  if (ROLE === "player"){ $("#app").innerHTML = renderMine(ME); return; }
+  if (ui.preview){
+    $("#app").innerHTML = `<div class="notice warn small row"><span class="grow">Coach preview of <b>${esc(ui.preview)}</b>'s personal page.</span><button class="btn small" data-act="endpreview">Back to coach</button></div>` + renderMine(ui.preview);
+    return;
+  }
   $("#tab-player").setAttribute("aria-current", v==="player" ? "page" : "false");
   $("#tab-coach").setAttribute("aria-current", v==="coach" ? "page" : "false");
   $("#app").innerHTML = v === "coach" ? renderCoach() : renderPlayer();
@@ -579,7 +730,10 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", async e => {
   const t = e.target, a = t.dataset.act;
-  if (a === "pev"){ ui.eventId = t.value; ui.form = null; render(); }
+  if (a === "pev"){ ui.eventId = t.value; ui.form = null; ui.mineEdit = false; render(); }
+  if (a === "repscope"){ ui.repScope = t.value; render(); }
+  if (a === "sharecoach"){ store.put("settings","main",{...S.settings, shareCoach:t.checked}); reduce(); toast(t.checked ? "Families will see your scores" : "Your scores are hidden from families"); }
+  if (a === "cfam"){ const id = t.dataset.ev+"|"+t.dataset.p; store.put("coach", id, {...(S.coach[id]||{}), family:t.value.trim().slice(0,300)}); reduce(); toast("Message saved. The family will see it."); }
   if (a === "rev"){ ui.reviewEvent = t.value; render(); }
   if (a === "recev"){ ui.recEvent = t.value; ui.recPlayer = ""; ui.form = null; render(); }
   if (a === "hp"){ ui.historyPlayer = t.value; render(); }
@@ -599,8 +753,9 @@ document.addEventListener("click", async e => {
   const a = b.dataset.act;
   if (a !== "delev") ui.confirmDel = null;
   if (a !== "clearsample") ui.confirmClear = false;
+  if (a !== "resetlinks") ui.confirmReset = null;
 
-  if (a === "me"){ ui.player = b.dataset.p; if (store.api) lsSet(LS+".me", ui.player); ui.form = null; render(); document.getElementById("h-compete")?.scrollIntoView({behavior:"smooth", block:"center"}); }
+  if (a === "me"){ ui.player = b.dataset.p; ui.form = null; render(); document.getElementById("h-compete")?.scrollIntoView({behavior:"smooth", block:"center"}); }
   if (a === "rate"){
     const {c, who} = b.dataset, v = +b.dataset.v; ui.form[who][c] = v;
     b.parentElement.querySelectorAll("button").forEach(x => { const n = +x.dataset.v; x.className = n===v?"on":n<v?"fill":""; x.setAttribute("aria-checked", n===v); });
@@ -618,7 +773,9 @@ document.addEventListener("click", async e => {
     if (f.change.trim().length < 5){ err.textContent = "Add one thing you'll do differently next time."; $("#change").focus(); return; }
     b.disabled = true; b.textContent = "Sending…";
     const ok = await store.put("response", ui.eventId+"|"+ui.player, {eventId:ui.eventId, player:ui.player, self:f.self, team:f.team, best:f.best.trim().slice(0,300), change:f.change.trim().slice(0,300), ts:Date.now()});
-    reduce(); ui.submitted = true; ui.form = null; render(); window.scrollTo({top:0});
+    reduce(); ui.form = null;
+    if (ROLE === "player" || ui.preview) ui.mineEdit = false; else ui.submitted = true;
+    render(); window.scrollTo({top:0});
     toast(store.api && !store.online ? "Saved on this phone. It will send when you're back online." : "Sent to your coach");
   }
   if (a === "qnew"){
@@ -636,7 +793,26 @@ document.addEventListener("click", async e => {
     reduce(); toast(`${p} saved`);
     ui.recPlayer = nextPlayer(ev, p, true); ui.form = null; render(); window.scrollTo({top:0});
   }
-  if (a === "edit"){ ui.submitted = false; ui.form = null; render(); }
+  if (a === "edit"){ ui.submitted = false; ui.mineEdit = true; ui.form = null; render(); }
+  if (a === "preview"){ ui.preview = b.dataset.p || ($("#prevp") && $("#prevp").value) || ""; ui.form = null; ui.mineEdit = false; ui.eventId = ""; render(); window.scrollTo({top:0}); }
+  if (a === "endpreview"){ ui.preview = ""; ui.form = null; render(); window.scrollTo({top:0}); }
+  if (a === "famcopy") copy(familyText(b.dataset.p));
+  if (a === "repcopy") copy(reportText());
+  if (a === "copytext") copy(b.dataset.text);
+  if (a === "resetlinks"){
+    const w = b.dataset.w;
+    if (ui.confirmReset !== w){ ui.confirmReset = w; render(); return; }
+    ui.confirmReset = null;
+    try {
+      const j = await gs("resetLinks", AUTH, w);
+      if (j && j.ok){
+        ui.links = j.links;
+        if (w === "coach"){ const k = new URL(j.links.coach).searchParams.get("k"); AUTH.k = k; store.info.coachUrl = j.links.coach; toast("New coach link made. Bookmark it: the old one stopped working."); }
+        else toast("New player links made. Send families their new links.");
+      } else toast("Couldn't reset links");
+    } catch(err){ toast("Couldn't reset links"); }
+    render();
+  }
   if (a === "notme"){ ui.submitted = false; ui.player = ""; ui.form = null; lsSet(LS+".me",""); render(); window.scrollTo({top:0}); }
 
   if (a === "setpin"){ const v = $("#newpin").value.trim(); if (v.length < 4){ toast("Use at least 4 digits"); return; }
@@ -667,19 +843,6 @@ document.addEventListener("click", async e => {
     ui.confirmClear = false; reduce(); toast("Sample cleared. Add your roster next."); render();
   }
   if (a === "saveteam"){ store.put("settings","main",{...S.settings, team:$("#teamin").value.trim().slice(0,40)}); reduce(); toast("Team name saved"); render(); }
-  if (a === "copylink") copy(playerLink());
-  if (a === "copycoach") copy(coachLink());
-  if (a === "copymsg"){
-    const ev = openEvents()[0];
-    copy(`4 C's check-in${ev ? ` for ${fmtDate(ev.date)} (${ev.type}${ev.label?" "+ev.label:""})` : ""}: rate yourself and the team out of 10 on Compete, Communicate, Care and Consistency. Be honest. Winning doesn't make it a 10. Takes 2 minutes: ${playerLink()}`);
-  }
-  if (a === "saveapi"){
-    const v = $("#apiurl").value.trim();
-    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(v)){ toast("That doesn't look like an Apps Script web-app URL"); return; }
-    lsSet(LS+".api", v); store.api = v; store.online = true; await store.load(); reduce();
-    toast(store.online ? "Connected to the Google Sheet" : "Couldn't reach that URL. Check the deployment settings."); render();
-  }
-  if (a === "clearapi"){ lsSet(LS+".api",""); store.api = ""; await store.load(); reduce(); render(); }
   if (a === "csvcopy") copy(csv());
   if (a === "csvdl"){
     try { const url = URL.createObjectURL(new Blob([csv()],{type:"text/csv"})); const l = document.createElement("a"); l.href = url; l.download = `4cs-${today()}.csv`; document.body.appendChild(l); l.click(); l.remove(); setTimeout(()=>URL.revokeObjectURL(url), 2000); }
@@ -689,17 +852,20 @@ document.addEventListener("click", async e => {
 
 /* ===== Boot ============================================================== */
 (async function boot(){
-  store.init();
-  if (store.api) ui.player = lsGet(LS+".me", "");
+  render();
   if (GAS){
-    try { google.script.url.getLocation(loc => { if (loc.parameter && loc.parameter.view === "player" && location.hash !== "#player") location.hash = "#player"; }); } catch(e){}
-    gs("getInfo").then(i => { store.info = i || {}; if (view() === "coach" && ui.coachTab === "setup") render(); }).catch(() => {});
+    const params = await new Promise(res => { setTimeout(() => res({}), 5000); try { google.script.url.getLocation(l => res(l.parameter || {})); } catch(e){ res({}); } });
+    AUTH = {k: params.k || "", p: params.p || ""};
+    try { const w = await gs("whoami", AUTH); ROLE = w.role; ME = w.player || ""; store.info = w.info || {}; if (w.team) S.settings.team = w.team; }
+    catch(e){ ROLE = "error"; }
+    if (ROLE === "none" || ROLE === "error"){ render(); return; }
   }
+  store.init();
   await store.load(); reduce();
-  if (!store.api && !store.log.length) { await seedSample(); reduce(); }
+  if (ROLE === "local" && !store.log.length) { await seedSample(); reduce(); }
   render();
   window.addEventListener("online", async () => { if (await store.flush()) toast("Queued answers sent"); });
-  if (store.api) setInterval(async () => { if (document.hidden || view() !== "coach" || (S.settings.pin && !ui.coachOk) || store.pending.length) return;
+  if (ROLE === "coach") setInterval(async () => { if (document.hidden || view() !== "coach" || ui.preview || (S.settings.pin && !ui.coachOk) || store.pending.length) return;
     const a = document.activeElement; if (a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return;
     await store.load(); reduce(); render(); }, 30000);
 })();
